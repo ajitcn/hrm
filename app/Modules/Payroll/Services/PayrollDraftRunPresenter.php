@@ -1,0 +1,294 @@
+<?php
+
+namespace App\Modules\Payroll\Services;
+
+use App\Libraries\RecordQuery;
+use DateTimeImmutable;
+use DateTimeZone;
+
+final class PayrollDraftRunPresenter
+{
+    private const VIEWS = ['employees' => 'Employee inputs', 'one-time' => 'One-time inputs', 'attendance' => 'Branch reviews'];
+
+    public function __construct(private string $path, private int $companyId)
+    {
+    }
+
+    public function filters(array $input, bool $saved): array
+    {
+        $requested = $input['view'] ?? null;
+        $extra = $saved ? 'changes' : 'history';
+        $view = is_string($requested) && (isset(self::VIEWS[$requested]) || $requested === $extra) ? $requested : 'employees';
+        return [
+            'view' => $view, 'q' => $view === 'history' ? '' : RecordQuery::search($input['q'] ?? null),
+            'branch' => isset(self::VIEWS[$view]) ? RecordQuery::positiveId($input['branch'] ?? null) : null,
+            'page' => min(100000, RecordQuery::positiveId($input['page'] ?? null) ?? 1),
+        ];
+    }
+
+    public function preview(
+        array $snapshot, string $hash, ?array $latest, array $history, array $filters, string $defaultMonth,
+    ): array {
+        $same = $latest !== null && hash_equals($latest['source_hash'], $hash);
+        $canCapture = $snapshot['people'] !== [] && ! $same;
+        $collection = $filters['view'] === 'history' ? $this->history($history, $snapshot['timezone']) : $this->collection($snapshot, $filters);
+        $heading = ['title' => $this->monthLabel($snapshot), 'status' => $same ? 'Matches latest draft' : 'Live inputs'];
+        $openLatest = $latest === null ? null : [
+            'label' => 'Open draft ' . $latest['revision'], 'href' => site_url($this->path . '/' . $latest['id']), 'icon' => 'file',
+        ];
+        return $this->page($snapshot, $filters, $collection, $heading, null, $defaultMonth) + [
+            'primary' => $canCapture ? ['label' => 'Capture draft', 'href' => '#capture-payroll-draft', 'icon' => 'plus', 'editor' => true] : $openLatest,
+            'secondary' => $canCapture && $openLatest !== null ? [$openLatest] : [],
+            'capture' => $canCapture ? ['request_key' => bin2hex(random_bytes(16)), 'source_hash' => $hash, 'month' => substr($snapshot['month'], 0, 7)] : null,
+        ];
+    }
+
+    public function saved(array $record, array $snapshot, ?array $prior, ?array $previous, array $filters): array
+    {
+        $heading = ['title' => "{$this->monthLabel($snapshot)} · Draft {$record['revision']}", 'status' => 'Captured draft'];
+        $collection = $filters['view'] === 'changes'
+            ? $this->comparison($snapshot, $previous, $filters['q']) : $this->collection($snapshot, $filters);
+        return $this->page($snapshot, $filters, $collection, $heading, (int) $record['id'], '') + [
+            'recorded' => $this->localTime($record['recorded_at'], $snapshot['timezone']),
+            'reason' => $record['reason'], 'actor' => 'Account #' . $record['prepared_by'], 'capture' => null,
+            'prior' => $prior === null ? null : ['revision' => $prior['revision'], 'url' => site_url($this->path . '/' . $prior['id'])],
+        ];
+    }
+
+    private function page(
+        array $snapshot, array $filters, array $collection, array $heading, ?int $id, string $defaultMonth,
+    ): array {
+        $month = substr($snapshot['month'], 0, 7);
+        $path = $id === null ? $this->path : $this->path . '/' . $id;
+        $options = self::VIEWS + ($id === null ? ['history' => 'Saved drafts'] : ['changes' => 'Changes from prior draft']);
+        $tabs = [];
+        foreach ($options as $key => $label) {
+            $tabs[] = ['label' => $label, 'active' => $filters['view'] === $key, 'href' => $this->url($path, ['month' => $month, 'view' => $key])];
+        }
+        $allRows = $collection['rows'];
+        $offset = $filters['view'] === 'history' ? 0 : ($filters['page'] - 1) * 25;
+        $collection['rows'] = array_slice($allRows, $offset, 25);
+        $collection['meta'] = count($collection['rows']) . ' on this page';
+        $query = ['month' => $month, 'view' => $filters['view']];
+        $checks = $filters['view'] !== 'history';
+
+        return $heading + [
+            'collection' => $collection, 'stats' => $this->summary($snapshot), 'path' => $path, 'month' => $month, 'saved' => $id !== null,
+            'latestUrl' => $this->url($this->path, ['month' => $month]), 'tabs' => $tabs,
+            'filters' => [
+                'view' => $filters['view'], 'q' => $filters['q'], 'branch' => $filters['branch'], 'branches' => $snapshot['attendance'],
+                'showSearch' => $checks, 'showBranch' => isset(self::VIEWS[$filters['view']]),
+                'active' => (int) ($id === null && $month !== $defaultMonth) + (int) ($filters['q'] !== '') + (int) ($filters['branch'] !== null),
+                'resetUrl' => $this->url($path, $id === null ? ['view' => $filters['view']] : $query),
+            ],
+            'pager' => [
+                'page' => $filters['page'], 'more' => count($allRows) > $offset + 25,
+                'filters' => $query + ['branch' => $filters['branch'] ?? '', 'q' => $filters['q']],
+            ],
+        ];
+    }
+
+    private function collection(array $snapshot, array $filters): array
+    {
+        return match ($filters['view']) {
+            'attendance' => $this->attendance($snapshot, $filters),
+            'one-time' => $this->oneTime($snapshot, $filters),
+            default => $this->employees($snapshot, $filters),
+        };
+    }
+
+    private function employees(array $snapshot, array $filters): array
+    {
+        $people = $snapshot['people'];
+        uasort($people, static fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+        $rows = [];
+        foreach ($people as $person) {
+            $name = $this->personName($person);
+            if (! $this->matches($filters, $name . ' ' . $person['branch'], $person['branchId'])) {
+                continue;
+            }
+            $salary = $person['salary'];
+            $date = $salary === null ? '' : ' · from ' . substr($salary['month'], 0, 7);
+            $fixed = $salary === null ? '' : EmployeePayrollProfilePresenter::money($salary['amount'], $salary['currency']) . $date;
+            $path = "organization/{$this->companyId}/employees";
+            $period = substr($snapshot['month'], 0, 7);
+            $source = $person['draft'] ? site_url("$path/onboarding/{$person['id']}")
+                : $this->url("$path/{$person['id']}/payroll", ['month' => $period]);
+            $rows[] = [
+                'name' => $name,
+                'cells' => [
+                    ['badge' => $person['branch']], $fixed, $this->approved($person['oneTime'], false), $this->approved($person['oneTime'], true),
+                    EmployeePayrollProfilePresenter::planAmounts($person['planDeductions'] ?? []),
+                    $this->money($person['draftDeductions']), $this->money($person['advances']),
+                    $person['checks'] ?: ['badge' => 'Inputs recorded', 'active' => true],
+                ],
+                'actions' => [$this->action($person['draft'] ? 'Employee setup' : 'Payroll profile', $source)],
+            ];
+        }
+        return [
+            'key' => 'draft-run-employees', 'heading' => 'Employee payroll inputs', 'nameColumn' => 'Employee',
+            'columns' => ['Home branch', 'Fixed salary', 'Approved additions', 'One-time deductions', 'Approved plan deductions',
+                'Deduction drafts', 'Recorded advances', 'Input checks'],
+            'rows' => $rows, 'empty' => 'No employee inputs match this month and filter.',
+        ];
+    }
+
+    private function oneTime(array $snapshot, array $filters): array
+    {
+        $rows = [];
+        foreach ($snapshot['people'] as $person) {
+            foreach ($person['oneTime'] as $item) {
+                $name = $this->personName($person);
+                if (! $this->matches($filters, "$name {$item['reference']}", $item['branchId'])) {
+                    continue;
+                }
+                $approved = $item['state'] === 'approved';
+                $branch = $snapshot['attendance'][$item['branchId']]['name'] ?? '';
+                $rows[] = [
+                    'name' => $name,
+                    'cells' => [
+                        ['badge' => $branch], PayrollInputs::CATEGORIES[$item['category']], $item['reference'],
+                        ['badge' => PayrollInputs::STATES[$item['state']], 'active' => $approved],
+                        $approved ? EmployeePayrollProfilePresenter::money($item['amount'], $item['currency']) : '',
+                        (string) $item['revision'],
+                    ],
+                    'actions' => [$this->action('Open source input', site_url("organization/{$this->companyId}/payroll/inputs/{$item['id']}"))],
+                ];
+            }
+        }
+        return [
+            'key' => 'draft-run-one-time', 'heading' => 'One-time payroll inputs', 'nameColumn' => 'Employee',
+            'columns' => ['Recorded branch', 'Type', 'Reference', 'Status', 'Approved amount', 'Source revision'],
+            'rows' => $rows, 'empty' => 'No one-time inputs match this month and filter.',
+        ];
+    }
+
+    private function attendance(array $snapshot, array $filters): array
+    {
+        $rows = [];
+        foreach ($snapshot['attendance'] as $branch) {
+            if (! $this->matches($filters, $branch['name'], $branch['id'])) {
+                continue;
+            }
+            $state = match ($branch['state']) {
+                'reviewed' => 'Review recorded',
+                'reopened' => 'Reopened',
+                default => 'Awaiting review',
+            };
+            $path = "organization/{$this->companyId}/attendance/month-end";
+            $url = $this->url($path, ['branch' => $branch['id'], 'month' => substr($snapshot['month'], 0, 7)]);
+            $rows[] = [
+                'name' => $branch['name'] . ($branch['archived'] ? ' · Archived' : ''),
+                'cells' => [
+                    ['badge' => $state], $branch['revision'] === null ? '' : (string) $branch['revision'],
+                    $branch['recordedAt'] === null ? '' : $this->localTime($branch['recordedAt'], $branch['reviewTimezone']),
+                ],
+                'actions' => [$this->action('Open month-end', $url)],
+            ];
+        }
+        return [
+            'key' => 'draft-run-attendance', 'heading' => 'Operational attendance references', 'nameColumn' => 'Branch',
+            'columns' => ['Review record', 'Source revision', 'Recorded at'], 'rows' => $rows,
+            'empty' => 'No branch references match these filters.',
+        ];
+    }
+
+    private function history(array $history, string $timezone): array
+    {
+        $rows = [];
+        foreach ($history as $record) {
+            $rows[] = [
+                'name' => 'Draft ' . $record['revision'],
+                'cells' => ['Account #' . $record['prepared_by'], $this->localTime($record['recorded_at'], $timezone), $record['reason']],
+                'actions' => [$this->action('Open draft', site_url($this->path . '/' . $record['id']))],
+            ];
+        }
+        return [
+            'key' => 'draft-run-history', 'heading' => 'Saved drafts', 'nameColumn' => 'Version',
+            'columns' => ['Captured by', 'Captured at', 'Capture reason'], 'rows' => $rows, 'empty' => 'No drafts have been captured for this month.',
+        ];
+    }
+
+    private function comparison(array $snapshot, ?array $previous, string $q): array
+    {
+        $rows = [];
+        if ($previous !== null) {
+            foreach ((new PayrollDraftComparison())->changes($previous, $snapshot) as $change) {
+                if (mb_stripos($change['name'], $q) !== false) {
+                    $rows[] = ['name' => $change['name'], 'cells' => [$change['kind'], ['badge' => $change['change']], $change['fields']]];
+                }
+            }
+        }
+        return [
+            'key' => 'draft-run-changes', 'heading' => 'Changes from prior draft', 'nameColumn' => 'Record', 'readOnly' => true,
+            'columns' => ['Source', 'Change', 'Changed fields'], 'rows' => $rows,
+            'empty' => $previous === null ? 'This is the first captured draft for the month.' : 'No changes match the search.',
+        ];
+    }
+
+    private function summary(array $snapshot): array
+    {
+        $stats = ['Employee records' => 0, 'Records with input checks' => 0, 'Approved one-time inputs' => 0, 'Branches with reviews recorded' => 0];
+        foreach ($snapshot['people'] as $row) {
+            $stats['Employee records']++;
+            $stats['Records with input checks'] += (int) ($row['checks'] !== []);
+            foreach ($row['oneTime'] as $item) {
+                $stats['Approved one-time inputs'] += (int) ($item['state'] === 'approved');
+            }
+        }
+        $stats['Branches with reviews recorded'] = count(array_filter($snapshot['attendance'], static fn (array $branch): bool => $branch['state'] === 'reviewed'));
+        return $stats;
+    }
+
+    private function approved(array $inputs, bool $deduction): string
+    {
+        $totals = [];
+        foreach ($inputs as $item) {
+            if ($item['state'] === 'approved' && PayrollInputs::isDeduction($item['category']) === $deduction) {
+                $currency = $item['currency'];
+                $totals[$currency]['amount'] = ($totals[$currency]['amount'] ?? 0) + $item['amount'];
+            }
+        }
+        ksort($totals);
+        return $this->money($totals);
+    }
+
+    private function money(array $amounts): string
+    {
+        $labels = [];
+        foreach ($amounts as $currency => $item) {
+            $labels[] = EmployeePayrollProfilePresenter::money($item['amount'], $currency);
+        }
+        return implode(' · ', $labels);
+    }
+
+    private function matches(array $filters, string $text, int $branch): bool
+    {
+        return ($filters['branch'] === null || $filters['branch'] === $branch) && mb_stripos($text, $filters['q']) !== false;
+    }
+
+    private function personName(array $row): string
+    {
+        return $row['number'] === null || $row['number'] === '' ? $row['name'] : "{$row['name']} · {$row['number']}";
+    }
+
+    private function monthLabel(array $snapshot): string
+    {
+        return (new DateTimeImmutable($snapshot['month']))->format('F Y');
+    }
+
+    private function localTime(string $utc, string $zone): string
+    {
+        return (new DateTimeImmutable($utc))->setTimezone(new DateTimeZone($zone))->format('d-m-Y, g:i a T');
+    }
+
+    private function action(string $label, string $url): array
+    {
+        return ['label' => $label, 'href' => $url, 'icon' => 'file', 'quiet' => true, 'compact' => true];
+    }
+
+    private function url(string $path, array $query): string
+    {
+        return site_url($path) . '?' . http_build_query($query);
+    }
+}

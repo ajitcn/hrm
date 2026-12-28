@@ -1,0 +1,20 @@
+/* Standalone browser previews and framework error pages share the saved theme.
+   Screen-only rules keep printed documents on their original white background. */
+@media screen {
+    :root[data-theme="dark"] {
+        color-scheme: dark;
+        background: #10181d;
+        --main-bg-color: #10181d;
+        --main-text-color: #d4e1e8;
+        --dark-text-color: #e7f0f3;
+        --light-bg-color: #172229;
+        --dark-bg-color: #1d2b33;
+        --brand-primary-color: #8bdcd0;
+        --document-border: #435864;
+    }
+    [data-theme="dark"] body { color: var(--main-text-color); background: var(--main-bg-color); }
+    [data-theme="dark"] h1 { color: var(--dark-text-color); }
+    [data-theme="dark"] :is(.wrap, th, code) { background: var(--light-bg-color); }
+    [data-theme="dark"] :is(header, th, td, .totals, .wrap, .footer, code) { border-color: var(--document-border); }
+    [data-theme="dark"] :is(a:link, a:visited, a:active) { color: var(--brand-primary-color); }
+}

@@ -1,0 +1,191 @@
+#-------------------------
+# Operating Specific Junk Files
+#-------------------------
+
+# OS X
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# OS X Thumbnails
+._*
+
+# Windows image file caches
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Recycle Bin used on file shares
+$RECYCLE.BIN/
+
+# Windows Installer files
+*.cab
+*.msi
+*.msm
+*.msp
+
+# Windows shortcuts
+*.lnk
+
+# Linux
+*~
+
+# KDE directory preferences
+.directory
+
+# Linux trash folder which might appear on any partition or disk
+.Trash-*
+
+#-------------------------
+# Environment Files
+#-------------------------
+# These should never be under version control,
+# as it poses a security risk.
+.env
+.env.*
+!.env.example
+!.env.sample
+.envrc
+.envrc.*
+/.env.local.php
+/.htpasswd
+auth.json
+.npmrc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+service-account*.json
+credentials*.json
+/secrets/
+.vagrant
+Vagrantfile
+
+#-------------------------
+# Temporary Files
+#-------------------------
+# Deny runtime data by default, including new private storage and test databases.
+/writable/**
+!/writable/.htaccess
+!/writable/index.html
+!/writable/cache/
+!/writable/cache/index.html
+!/writable/logs/
+!/writable/logs/index.html
+!/writable/session/
+!/writable/session/index.html
+!/writable/uploads/
+!/writable/uploads/index.html
+!/writable/debugbar/
+!/writable/debugbar/index.html
+
+# Browser profiles, generated reports, uploads and client-provided material
+/tmp/
+/temp/
+/output/
+/backups/
+/exports/
+/uploads/
+/public/uploads/
+/docs/client-brief.txt
+*.log
+*.log.*
+*.tmp
+*.bak
+*.old
+*.swp
+*.swo
+*.sql
+*.sql.*
+*.dump
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+*.ibd
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+
+# Local HR exports. Keep deliberate test fixtures in tests/.
+/*.csv
+/*.xlsx
+/*.xls
+/*.pdf
+/*.ods
+
+#-------------------------
+# User Guide Temp Files
+#-------------------------
+/user_guide_src/build/*
+/user_guide_src/cilexer/build/*
+/user_guide_src/cilexer/dist/*
+/user_guide_src/cilexer/pycilexer.egg-info/*
+
+#-------------------------
+# Test Files
+#-------------------------
+/tests/coverage*
+/.phpunit.cache/
+/.phpunit.result.cache
+/coverage/
+/playwright-report/
+/test-results/
+
+# Don't save phpunit under version control.
+/phpunit
+
+#-------------------------
+# Composer
+#-------------------------
+vendor/
+node_modules/
+/.composer/
+
+#-------------------------
+# IDE / Development Files
+#-------------------------
+
+# Modules Testing
+_modules/*
+
+# phpenv local config
+.php-version
+
+# Jetbrains editors (PHPStorm, etc)
+.idea/
+*.iml
+
+# NetBeans
+/nbproject/
+/build/
+/nbbuild/
+/dist/
+/nbdist/
+/nbactions.xml
+/nb-configuration.xml
+/.nb-gradle/
+
+# Sublime Text
+*.tmlanguage.cache
+*.tmPreferences.cache
+*.stTheme.cache
+*.sublime-workspace
+*.sublime-project
+.phpintel
+/api/
+
+# Visual Studio Code
+.vscode/
+
+/results/
+/phpunit.xml

@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+$attendancePeriod = '2002-09';
+$attendanceDrafts = new App\Modules\Payroll\Services\PayrollDraftRuns($db);
+$reconciliation = new App\Modules\Payroll\Services\PayrollAttendanceReconciliation($db);
+$sheetModel = new App\Modules\Payroll\Models\PayrollAttendanceSheetModel($db);
+$lineModel = new App\Modules\Payroll\Models\PayrollAttendanceLineModel($db);
+$eventModel = new App\Modules\Payroll\Models\PayrollAttendanceEventModel($db);
+$reconMonth = App\Modules\Payroll\Services\PayrollPreparation::month($attendancePeriod, new DateTimeZone($draftCompany['timezone']));
+$reconSources = $attendanceDrafts->preview($attendanceScope, $draftCompany, $reconMonth);
+$reconDraftId = $attendanceDrafts->capture(
+    $attendanceScope, $reviewer, $attendancePeriod, bin2hex(random_bytes(16)), $attendanceDrafts->hash($reconSources), 'Synthetic attendance draft',
+);
+$reconController = new App\Modules\Payroll\Controllers\PayrollAttendanceController();
+$reconLineController = new App\Modules\Payroll\Controllers\PayrollAttendanceLineController();
+$reconCandidate = 'employee:' . $subject;
+$reconPath = "organization/$company/payroll/drafts/$reconDraftId/attendance";
+$testNow = new DateTimeImmutable('2002-10-08T06:00:00Z');
+$reconRole = $approvalInsert('hr_org_catalog', $attendanceScope + [
+    'kind' => 'role', 'name' => 'Synthetic attendance payroll reviewer',
+    'permissions' => '["employees","payroll_inputs","attendance","leave","payroll_attendance_review","payroll_statutory_review","payroll_statutory_amount_review","payroll_run_approve"]',
+]);
+$reconEmail = 'payroll-attendance-reviewer@example.test';
+$reconInvite = $admin->invite($reviewer, $company, null, "custom_$reconRole", $reconEmail);
+$admin->accept($reconInvite, null, bin2hex(random_bytes(16)));
+$reconReviewer = $users->findByCredentials(['email' => $reconEmail]);
+$reconActor = (int) $reconReviewer->id;
+$scopeEmployee = $attendanceScope + ['employee_id' => $subject];
+$reconTap = $approvalInsert('hr_attendance_sessions', $scopeEmployee + [
+    'branch_id' => $workBranch, 'timezone' => 'Asia/Kolkata', 'work_date' => '2002-09-05',
+    'in_utc' => '2002-09-05T03:30:00Z', 'out_utc' => '2002-09-05T12:30:00Z', 'in_key' => bin2hex(random_bytes(16)),
+]);
+$reviewEvidence = static fn (): array => $monthReview->report($attendanceScope, $workBranch, $reconMonth, $reviewer, true);
+$expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Unreviewed recorded attendance', $testNow),
+    'A branch with recorded evidence must have a reviewed month before reconciliation starts');
+$monthReview->save($attendanceScope, $workBranch, $attendancePeriod, $reviewer, 'reviewed', 0, $reviewEvidence()['hash'], 'Synthetic attendance checked', $testNow);
+$reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Open synthetic payroll attendance review', $testNow);
+$reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Open synthetic payroll attendance review', $testNow);
+$reconSheet = $sheetModel->forDraft($attendanceScope, $reconDraftId);
+check((int) $reconSheet['cycle'] === 1 && count($eventModel->history($attendanceScope, (int) $reconSheet['id'])) === 1,
+    'A replayed worksheet opening records one cycle');
+
+$request->setGlobal('get', []);
+$switchCaseActor($orgAdmin);
+$initWork($reconLineController);
+check(str_contains($reconLineController->index($company, $reconDraftId, $reconCandidate)->getBody(), 'id="line-submit" data-record-editor'),
+    'The payroll attendance calendar uses the shared centered record editor');
+$incomplete = ['action' => 'submit', 'cycle' => '1', 'revision' => '0', 'mode' => 'include', 'reason' => 'Synthetic eligible calendar'];
+$expectInputFailure(fn () => $reconciliation->changeLine($attendanceScope, $reconDraftId, $reconCandidate, $reviewer, $incomplete),
+    'The calendar does not assume a classification for blank days');
+$dayInputs = $incomplete + ['fill' => 'paid', 'days' => [1 => 'outside', 2 => 'leave_half', 3 => 'absence_full', 4 => 'split']];
+$request->setMethod('POST');
+$request->setGlobal('post', $dayInputs);
+$request->setHeader('X-HRM-Form', '1');
+$reconResponse = $formFilter->after($request, $reconLineController->change($company, $reconDraftId, $reconCandidate));
+$request->removeHeader('X-HRM-Form');
+check(json_decode($reconResponse->getBody(), true)['location'] === site_url($reconPath . '/people/' . rawurlencode($reconCandidate)),
+    'Payroll attendance submission returns an ordinary shared AJAX redirect to the employee line');
+$reconciliation->changeLine($attendanceScope, $reconDraftId, $reconCandidate, $reviewer, $dayInputs);
+$latestLine = $lineModel->latest($attendanceScope, $reconSheet, $reconCandidate);
+check((int) $latestLine['eligible_units'] === 58 && (int) $latestLine['leave_units'] === 2
+    && (int) $latestLine['absence_units'] === 3 && (int) $latestLine['payable_units'] === 53
+    && count($lineModel->history($attendanceScope, $reconSheet, $reconCandidate)) === 1,
+    'Full and half days are counted exactly and an AJAX replay does not duplicate the classified line');
+$approval = ['action' => 'approve', 'cycle' => '1', 'revision' => '1', 'reason' => 'Verified synthetic day allocations'];
+$expectInputFailure(fn () => $reconciliation->changeLine($attendanceScope, $reconDraftId, $reconCandidate, $reviewer, $approval),
+    'The preparer cannot approve their own classification');
+$expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'lock', 1, 'Incomplete coverage', $testNow),
+    'The month cannot be locked until the entire captured candidate list has been approved');
+
+foreach ($reconSources['people'] as $candidate => $person) {
+    if ($candidate !== $reconCandidate) {
+        $reconciliation->changeLine($attendanceScope, $reconDraftId, $candidate, $reviewer, [
+            'action' => 'submit', 'cycle' => '1', 'revision' => '0', 'mode' => 'exclude', 'reason' => 'Synthetic excluded reconciliation fixture',
+        ]);
+    }
+    $reconciliation->changeLine($attendanceScope, $reconDraftId, $candidate, $reconActor, $approval);
+}
+$db->table('hr_attendance_sessions')->where($scopeEmployee + ['id' => $reconTap])->update(['out_utc' => '2002-09-05T12:35:00Z']);
+$expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'lock', 1, 'Stale attendance evidence', $testNow),
+    'A changed payroll attendance source blocks locking the old review cycle');
+$monthReview->save($attendanceScope, $workBranch, $attendancePeriod, $reviewer, 'reviewed', 1, $reviewEvidence()['hash'], 'Reviewed updated check-out', $testNow);
+$reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'restart', 1, 'Review the updated attendance evidence', $testNow);
+$reconSheet = $sheetModel->forDraft($attendanceScope, $reconDraftId);
+check((int) $reconSheet['cycle'] === 2 && $lineModel->current($attendanceScope, $reconSheet) === []
+    && count($lineModel->history($attendanceScope, $reconSheet, $reconCandidate)) === 2,
+    'Restarting retires the earlier approvals while retaining their history');
+foreach ($reconSources['people'] as $candidate => $person) {
+    $recordInput = $candidate === $reconCandidate ? $dayInputs : [
+        'action' => 'submit', 'revision' => '0', 'mode' => 'exclude', 'reason' => 'Synthetic excluded reconciliation fixture',
+    ];
+    $reconciliation->changeLine($attendanceScope, $reconDraftId, $candidate, $reviewer, ['cycle' => '2'] + $recordInput);
+    $reconciliation->changeLine($attendanceScope, $reconDraftId, $candidate, $reconActor, ['cycle' => '2'] + $approval);
+}
+$reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'lock', 2, 'Lock reviewed payroll attendance', $testNow);
+$sheet = $sheetModel->lockedForMonth($attendanceScope, $reconMonth->format('Y-m-d'));
+$locked = $eventModel->lockedVersion($attendanceScope, (int) $sheet['id'], 3);
+$payload = json_decode($locked['payload'], true, flags: JSON_THROW_ON_ERROR);
+check((int) $payload['lines'][$reconCandidate]['payable_units'] === 53 && $payload['branches'][$workBranch]['receiptRevision'] === 2,
+    'The final lock binds the approved payable days and the precise operational review receipt');
+$switchCaseActor($reconReviewer);
+$request->setGlobal('get', ['version' => '3']);
+$initWork($reconController);
+check(str_contains($reconController->index($company, $reconDraftId)->getBody(), 'Lock version 3'),
+    'The saved lock is available as a distinct read-only worksheet');
+$initWork($draftController);
+$lockedDraftMarkup = $draftController->detail($company, $reconDraftId)->getBody();
+check($payrollHeadingAction($lockedDraftMarkup) === site_url("$draftPath/$reconDraftId/calculation"),
+    'A captured draft with locked attendance leads directly to the payroll calculation');
+require __DIR__ . '/payroll-draft-calculation-smoke.php';
+$lastFixturePayslip = $payslipModel->latestForMonth($payrollSubject, $reconMonth->format('Y-m-d'));
+$reconPayslip = $payslipModel->add($payrollSubject, [
+    'effective_month' => $reconMonth->format('Y-m-d'), 'version' => (int) ($lastFixturePayslip['version'] ?? 0) + 1,
+    'state' => 'pending', 'reference' => 'ATTENDANCE-GUARD',
+    'ciphertext' => 'synthetic fixture for status only', 'preparer_id' => $reviewer, 'created_at' => '2002-10-11T00:00:00Z',
+]);
+$expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'reopen', 3, 'Filed month guard', $testNow),
+    'An already filed month cannot reopen payroll attendance');
+$payslipModel->review($payrollSubject, $reconPayslip, ['state' => 'rejected']);
+$reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'reopen', 3, 'Synthetic further reconciliation', $testNow);
+check($sheetModel->lockedForMonth($attendanceScope, $reconMonth->format('Y-m-d')) === null
+    && $eventModel->lockedVersion($attendanceScope, (int) $sheet['id'], 3)['payload'] === $locked['payload'],
+    'Reopening releases the current lock and preserves the original locked evidence');
+$switchCaseActor($taskManager);
+$initWork($reconController);
+check($reconController->index($company, $reconDraftId)->getStatusCode() === 403, 'Restricted branch users cannot open company payroll attendance');
+$switchCaseActor($orgAdmin);
+$request->setGlobal('get', []);
+echo "Passed payroll attendance reconciliation, half-day allocations, AJAX, separate approval, stale evidence, immutable locks and payslip protection.\n";

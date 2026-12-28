@@ -1,0 +1,96 @@
+<?php
+
+use CodeIgniter\Router\RouteCollection;
+
+/** @var RouteCollection $routes */
+$routes->group('organization', ['filter' => 'session'], static function (RouteCollection $routes): void {
+    $payroll = '\App\Modules\Payroll\Controllers\EmployeePayrollController::';
+    $payslips = '\App\Modules\Payroll\Controllers\EmployeePayslipsController::';
+    $routes->get('(:num)/payroll/preparation', '\App\Modules\Payroll\Controllers\PayrollPreparationController::index/$1');
+    $drafts = '\App\Modules\Payroll\Controllers\PayrollDraftRunController::';
+    $routes->get('(:num)/payroll/drafts', $drafts . 'index/$1');
+    $routes->post('(:num)/payroll/drafts', $drafts . 'capture/$1');
+    $routes->get('(:num)/payroll/drafts/(:num)', $drafts . 'detail/$1/$2');
+    $sheet = '\App\Modules\Payroll\Controllers\PayrollAttendanceController::';
+    $line = '\App\Modules\Payroll\Controllers\PayrollAttendanceLineController::';
+    $routes->get('(:num)/payroll/drafts/(:num)/attendance', $sheet . 'index/$1/$2');
+    $routes->post('(:num)/payroll/drafts/(:num)/attendance', $sheet . 'change/$1/$2');
+    $routes->get('(:num)/payroll/drafts/(:num)/attendance/people/(:segment)', $line . 'index/$1/$2/$3');
+    $routes->post('(:num)/payroll/drafts/(:num)/attendance/people/(:segment)', $line . 'change/$1/$2/$3');
+    $calc = '\App\Modules\Payroll\Controllers\PayrollDraftCalculationController::';
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation', $calc . 'index/$1/$2');
+    $routes->post('(:num)/payroll/drafts/(:num)/calculation', $calc . 'save/$1/$2');
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation/(:num)', $calc . 'detail/$1/$2/$3');
+    $bangladesh = '\App\Modules\Payroll\Controllers\BangladeshPayrollController::';
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation/(:num)/bangladesh', $bangladesh . 'index/$1/$2/$3');
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation/(:num)/bangladesh/export',
+        '\App\Modules\Payroll\Controllers\BangladeshPayrollExportController::download/$1/$2/$3');
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation/(:num)/bangladesh/(:num)', $bangladesh . 'index/$1/$2/$3/$4');
+    $routes->post('(:num)/payroll/drafts/(:num)/calculation/(:num)/bangladesh/(:num)', $bangladesh . 'save/$1/$2/$3/$4');
+    $inputs = '\App\Modules\Payroll\Controllers\PayrollInputController::';
+    $routes->get('(:num)/payroll/inputs', $inputs . 'index/$1');
+    $routes->post('(:num)/payroll/inputs', $inputs . 'create/$1');
+    $routes->get('(:num)/payroll/inputs/(:num)', $inputs . 'detail/$1/$2');
+    $routes->post('(:num)/payroll/inputs/(:num)', $inputs . 'change/$1/$2');
+    $statutory = '\App\Modules\Payroll\Controllers\PayrollStatutoryController::';
+    $routes->get('(:num)/payroll/statutory', $statutory . 'index/$1');
+    $routes->post('(:num)/payroll/statutory', $statutory . 'propose/$1');
+    $routes->get('(:num)/payroll/statutory/(:num)', $statutory . 'detail/$1/$2');
+    $routes->post('(:num)/payroll/statutory/(:num)', $statutory . 'decide/$1/$2');
+    $reconciliation = '\App\Modules\Payroll\Controllers\PayrollStatutoryReconciliationController::';
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation/(:num)/statutory', $reconciliation . 'index/$1/$2/$3');
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation/(:num)/statutory/(:num)', $reconciliation . 'employee/$1/$2/$3/$4');
+    $routes->post('(:num)/payroll/drafts/(:num)/calculation/(:num)/statutory/(:num)', $reconciliation . 'change/$1/$2/$3/$4');
+    $final = '\App\Modules\Payroll\Controllers\PayrollFinalRunController::';
+    $routes->get('(:num)/payroll/drafts/(:num)/calculation/(:num)/final', $final . 'proposal/$1/$2/$3');
+    $routes->post('(:num)/payroll/drafts/(:num)/calculation/(:num)/final', $final . 'submit/$1/$2/$3');
+    $routes->get('(:num)/payroll/final', $final . 'index/$1');
+    $routes->get('(:num)/payroll/final/(:num)', $final . 'detail/$1/$2');
+    $routes->get('(:num)/payroll/final/(:num)/compare', '\App\Modules\Payroll\Controllers\PayrollMonthlyComparisonController::index/$1/$2');
+    $routes->post('(:num)/payroll/final/(:num)', $final . 'change/$1/$2');
+    $routes->get('(:num)/payroll/final/(:num)/register', '\App\Modules\Payroll\Controllers\PayrollRegisterController::download/$1/$2');
+    $bank = '\App\Modules\Payroll\Controllers\PayrollBankDeliveryController::';
+    $routes->get('(:num)/payroll/bank-layouts', $bank . 'layouts/$1');
+    $routes->post('(:num)/payroll/bank-layouts', $bank . 'propose/$1');
+    $routes->get('(:num)/payroll/bank-layouts/(:num)', $bank . 'layout/$1/$2');
+    $routes->post('(:num)/payroll/bank-layouts/(:num)', $bank . 'decide/$1/$2');
+    $routes->get('(:num)/payroll/final/(:num)/bank-file', $bank . 'file/$1/$2');
+    $routes->post('(:num)/payroll/final/(:num)/bank-file', $bank . 'generate/$1/$2');
+    $routes->get('(:num)/payroll/final/(:num)/bank-file/download', $bank . 'download/$1/$2');
+    $filing = '\App\Modules\Payroll\Controllers\PayrollFilingController::';
+    $routes->get('(:num)/payroll/filings', $filing . 'index/$1');
+    $routes->post('(:num)/payroll/filings', $filing . 'record/$1');
+    $routes->post('(:num)/payroll/filings/ecr', $filing . 'ecr/$1');
+    $routes->get('(:num)/payroll/filings/(:num)/workpaper', $filing . 'download/$1/$2');
+    $adjustment = '\App\Modules\Payroll\Controllers\PayrollAdjustmentController::';
+    $routes->get('(:num)/payroll/final/(:num)/adjustment/(:num)', $adjustment . 'index/$1/$2/$3');
+    $routes->post('(:num)/payroll/final/(:num)/adjustment/(:num)', $adjustment . 'create/$1/$2/$3');
+    $loans = '\App\Modules\Payroll\Controllers\SalaryLoanController::';
+    $routes->get('(:num)/payroll/loans', $loans . 'index/$1');
+    $routes->post('(:num)/payroll/loans', $loans . 'create/$1');
+    $routes->post('(:num)/payroll/loans/month', $loans . 'draftMonth/$1');
+    $routes->get('(:num)/payroll/loans/(:num)', $loans . 'detail/$1/$2');
+    $routes->post('(:num)/payroll/loans/(:num)/installments/(:num)', $loans . 'draft/$1/$2/$3');
+    $routes->post('(:num)/payroll/loans/(:num)/correction', '\App\Modules\Payroll\Controllers\LoanCorrectionController::save/$1/$2');
+    $exit = '\App\Modules\Payroll\Controllers\ExitSettlementController::';
+    $routes->get('(:num)/payroll/exit-settlement/(:num)', $exit . 'index/$1/$2');
+    $routes->post('(:num)/payroll/exit-settlement/(:num)', $exit . 'save/$1/$2');
+    $routes->get('(:num)/payroll/final/(:num)/payslip/(:num)', '\App\Modules\Payroll\Controllers\GeneratedPayslipController::organization/$1/$2/$3');
+    $routes->get('(:num)/employees/(:num)/payroll', $payroll . 'index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/payroll', $payroll . 'save/$1/$2');
+    $routes->post('(:num)/employees/(:num)/advance-records', '\App\Modules\Payroll\Controllers\EmployeeAdvanceController::save/$1/$2');
+    $routes->get('(:num)/employees/(:num)/payslips', $payslips . 'index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/payslips', $payslips . 'save/$1/$2');
+    $routes->get('(:num)/employees/(:num)/payslips/(:num)', $payslips . 'download/$1/$2/$3');
+});
+$routes->get('my-payslips', '\App\Modules\Payroll\Controllers\EmployeePayslipsController::mine', ['filter' => 'session']);
+$routes->get('my-payslips/(:num)', '\App\Modules\Payroll\Controllers\EmployeePayslipsController::myFile/$1', ['filter' => 'session']);
+$routes->get('my-payslips/run/(:num)', '\App\Modules\Payroll\Controllers\GeneratedPayslipController::mine/$1', ['filter' => 'session']);
+
+$routes->group('', ['namespace' => 'App\Modules\Payroll\Controllers', 'filter' => 'session'], static function (RouteCollection $routes): void {
+    $routes->get('organization/(:num)/employees/(:num)/tax-certificates', 'TaxCertificatesController::index/$1/$2');
+    $routes->post('organization/(:num)/employees/(:num)/tax-certificates', 'TaxCertificatesController::change/$1/$2');
+    $routes->get('organization/(:num)/employees/(:num)/tax-certificates/(:num)', 'TaxCertificatesController::download/$1/$2/$3');
+    $routes->get('my-tax-certificates', 'TaxCertificatesController::mine');
+    $routes->get('my-tax-certificates/(:num)', 'TaxCertificatesController::myFile/$1');
+});

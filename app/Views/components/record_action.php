@@ -1,0 +1,5 @@
+<a<?= empty($popupItem) ? ' class="button' . (! empty($recordAction['quiet']) ? ' quiet' : '') . (! empty($recordAction['compact']) ? ' action-button' : '') . (($recordAction['appearance'] ?? '') === 'text' ? ' record-action-text' : '') . '"' : '' ?>
+    href="<?= esc($recordAction['href'], 'attr') ?>"<?= ! empty($recordAction['newTab']) ? ' target="_blank" rel="noopener"' : '' ?><?= ! empty($recordAction['editor']) ? ' data-editor-trigger' : '' ?><?= isset($recordAction['ariaLabel']) ? ' aria-label="' . esc($recordAction['ariaLabel'], 'attr') . '"' : '' ?><?= isset($recordAction['tone']) ? ' data-action-tone="' . esc($recordAction['tone'], 'attr') . '"' : '' ?><?= isset($recordAction['onboardingStep']) ? ' data-editor-onboarding-step="' . esc($recordAction['onboardingStep'], 'attr') . '"' : '' ?>>
+    <?php if (isset($recordAction['icon'])): ?><?= view('components/icon', ['icon' => $recordAction['icon']], ['saveData' => false]) ?><?php endif ?>
+    <?= esc(workspace_text($recordAction['label'])) ?>
+</a>

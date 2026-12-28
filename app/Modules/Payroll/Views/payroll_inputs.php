@@ -1,0 +1,42 @@
+<?php if ($queue === null): ?>
+    <p class="card empty-state">Apply the one-time payroll inputs migration to open this workspace.</p>
+<?php else: ?>
+    <?= view('App\Modules\Payroll\Views\record_collection', ['collection' => $queue['collection'] + [
+        'filters' => view('App\Modules\Payroll\Views\payroll_input_filters', ['queue' => $queue], ['saveData' => false]),
+        'afterToolbar' => view('components/record_status_tabs', ['tabs' => $queue['statusTabs'], 'label' => 'Payroll input status'], ['saveData' => false]),
+    ]], ['saveData' => false]) ?>
+    <?= view('components/pager', $queue['pager'], ['saveData' => false]) ?>
+    <?php if ($queue['canCreate']): ?>
+        <section class="card org-editor" id="new-payroll-input" data-record-editor tabindex="-1">
+            <h2><?= esc($queue['editorTitle']) ?></h2>
+            <p class="muted">Save the input as a draft. Open the saved input to submit it for review.</p>
+            <?= form_open($queue['path'], ['class' => 'stack', 'autocomplete' => 'off'], $queue['hidden']) ?>
+                <?php if ($queue['source'] !== null): ?>
+                    <dl class="attendance-dashboard-facts">
+                        <div><dt><?= esc(workspace_text('Employee')) ?></dt><dd><?= esc($queue['source']['employee']) ?></dd></div>
+                        <div><dt>Advance payment</dt><dd><?= esc($queue['source']['reference']) ?> · <?= esc($queue['source']['paidOn']) ?></dd></div>
+                        <div><dt>Available to schedule</dt><dd><?= esc($queue['source']['available']) ?></dd></div>
+                    </dl>
+                    <label>Recovery reference<input name="reference" maxlength="60" required></label>
+                <?php else: ?>
+                    <div class="field-pair">
+                        <label><?= esc(workspace_text('Employee')) ?>
+                            <select name="employee_id" required>
+                                <option value=""><?= esc(workspace_text('Select employee')) ?></option>
+                                <?php foreach ($queue['employees'] as $employee): ?>
+                                    <option value="<?= $employee['id'] ?>"><?= esc($employee['label']) ?></option>
+                                <?php endforeach ?>
+                            </select>
+                        </label>
+                        <label><?= esc(workspace_text('Source reference')) ?><input name="reference" maxlength="60" required></label>
+                    </div>
+                <?php endif ?>
+                <?= view('App\Modules\Payroll\Views\payroll_input_fields', ['fields' => $queue['form']], ['saveData' => false]) ?>
+                <div class="workspace-actions">
+                    <button type="button" class="quiet" data-record-editor-close><?= esc(workspace_text('Cancel')) ?></button>
+                    <button type="submit"><?= esc(workspace_text('Save draft')) ?></button>
+                </div>
+            <?= form_close() ?>
+        </section>
+    <?php endif ?>
+<?php endif ?>

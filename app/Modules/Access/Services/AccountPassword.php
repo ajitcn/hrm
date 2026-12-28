@@ -1,0 +1,71 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Modules\Access\Services;
+
+use App\Modules\Access\Models\PasswordIdentityModel;
+use App\Modules\Organizations\Services\Administration;
+use CodeIgniter\Database\BaseConnection;
+use CodeIgniter\Shield\Entities\User;
+use DomainException;
+
+final class AccountPassword
+{
+    public function __construct(private BaseConnection $db)
+    {
+    }
+
+    public function change(
+        User $user,
+        #[\SensitiveParameter] string $current,
+        #[\SensitiveParameter] string $next,
+        #[\SensitiveParameter] string $confirmation,
+    ): void {
+        $actor = (int) $user->id;
+        if ($actor < 1 || (int) auth()->id() !== $actor || ! $user->isActivated() || $user->isBanned()) {
+            throw new DomainException('Sign in again to change your password.');
+        }
+
+        $passwords = service('passwords');
+        $previous = $user->getPasswordHash();
+        if (! $previous || $current === '' || ! $passwords->verify($current, $previous)) {
+            throw new DomainException('Your current password is incorrect.');
+        }
+        if ($next !== $confirmation) {
+            throw new DomainException('The new passwords do not match.');
+        }
+        if (mb_strlen(trim($next)) < 12 || strlen($next) > 72 || str_contains($next, "\0")) {
+            throw new DomainException('Use at least 12 characters and at most 72 bytes.');
+        }
+        if ($passwords->verify($next, $previous)) {
+            throw new DomainException('Choose a password different from your current password.');
+        }
+        if (! $passwords->check($next, $user)->isOK()) {
+            throw new DomainException('Choose a stronger password. Avoid common passwords and personal details.');
+        }
+
+        $replacement = $passwords->hash($next);
+        $admin = new Administration($this->db);
+        $admin->write(function () use ($admin, $actor, $previous, $replacement): void {
+            if (! (new PasswordIdentityModel($this->db))->replacePassword($actor, $previous, $replacement)) {
+                throw new DomainException('Your credentials changed. Sign in again before retrying.');
+            }
+            $admin->record($actor, 'account.password_changed', $actor, [], null, ['source' => 'account']);
+        });
+
+        session()->regenerate(true);
+        self::bind($actor, $replacement);
+    }
+
+    public static function bind(int $actor, string $hash): void
+    {
+        session()->set('hrm_credential', hash('sha256', $actor . ':' . $hash));
+    }
+
+    public static function matches(User $user): bool
+    {
+        $hash = $user->getPasswordHash();
+        return $hash && hash_equals(hash('sha256', $user->id . ':' . $hash), (string) session('hrm_credential'));
+    }
+}

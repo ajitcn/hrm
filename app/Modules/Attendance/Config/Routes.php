@@ -1,0 +1,50 @@
+<?php
+
+use CodeIgniter\Router\RouteCollection;
+
+/** @var RouteCollection $routes */
+$routes->get('/', '\App\Modules\Attendance\Controllers\HomeController::home', ['filter' => 'session']);
+$routes->get('my-attendance', '\App\Modules\Attendance\Controllers\EmployeeDashboardController::index', ['filter' => 'session']);
+$routes->get('my-attendance/history', '\App\Modules\Attendance\Controllers\MyAttendanceHistoryController::index', ['filter' => 'session']);
+$routes->get('my-attendance/history/export', '\App\Modules\Attendance\Controllers\MyAttendanceHistoryController::export', ['filter' => 'session']);
+$routes->get('my-attendance/corrections', '\App\Modules\Attendance\Controllers\EmployeeCorrectionsController::index', ['filter' => 'session']);
+$routes->post('my-attendance/corrections', '\App\Modules\Attendance\Controllers\EmployeeCorrectionsController::submit', ['filter' => 'session']);
+$routes->get('my-attendance/locations', '\App\Modules\Attendance\Controllers\MyWorkLocationsController::index', ['filter' => 'session']);
+$routes->post('my-attendance/locations', '\App\Modules\Attendance\Controllers\MyWorkLocationsController::submit', ['filter' => 'session']);
+$routes->post('my-attendance/locations/search', '\App\Modules\Attendance\Controllers\AttendancePlaceSearchController::own', ['filter' => 'session']);
+$routes->post('attendance/in', '\App\Modules\Attendance\Controllers\Attendance::tapIn', ['filter' => 'session']);
+$routes->post('attendance/out', '\App\Modules\Attendance\Controllers\Attendance::tapOut', ['filter' => 'session']);
+$routes->post('attendance/emergency/report', '\App\Modules\Attendance\Controllers\Attendance::emergencyReport', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance', '\App\Modules\Attendance\Controllers\AttendanceReviewController::index/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/export', '\App\Modules\Attendance\Controllers\AttendanceReviewController::export/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/location', '\App\Modules\Attendance\Controllers\AttendanceLocationController::index/$1', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/location', '\App\Modules\Attendance\Controllers\AttendanceLocationController::save/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/location/employees', '\App\Modules\Attendance\Controllers\EmployeeAttendanceLocationsController::index/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/location/employees/(:num)', '\App\Modules\Attendance\Controllers\EmployeeAttendanceLocationsController::employee/$1/$2', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/location/employees/(:num)', '\App\Modules\Attendance\Controllers\EmployeeAttendanceLocationsController::save/$1/$2', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/location/branches/(:num)/search', '\App\Modules\Attendance\Controllers\AttendancePlaceSearchController::branch/$1/$2', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/location/employees/(:num)/search', '\App\Modules\Attendance\Controllers\AttendancePlaceSearchController::employee/$1/$2', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/location/branches/(:num)/test', '\App\Modules\Attendance\Controllers\AttendanceLocationTestController::branch/$1/$2', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/location/employees/(:num)/test', '\App\Modules\Attendance\Controllers\AttendanceLocationTestController::employee/$1/$2', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/location/employees/(:num)/requests/(:num)', '\App\Modules\Attendance\Controllers\EmployeeLocationReviewController::decide/$1/$2/$3', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/corrections', '\App\Modules\Attendance\Controllers\CorrectionReviewController::index/$1', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/corrections', '\App\Modules\Attendance\Controllers\CorrectionReviewController::decide/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/daily', '\App\Modules\Attendance\Controllers\DailyAttendanceController::index/$1', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/daily', '\App\Modules\Attendance\Controllers\DailyAttendanceController::recordLeave/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/month-end', '\App\Modules\Attendance\Controllers\AttendanceMonthController::index/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/register', '\App\Modules\Attendance\Controllers\AttendanceRegisterController::index/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/register/export', '\App\Modules\Attendance\Controllers\AttendanceRegisterController::export/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/verification', '\App\Modules\Attendance\Controllers\AttendanceEmployeeMonthController::index/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/verification/export', '\App\Modules\Attendance\Controllers\AttendanceEmployeeMonthController::export/$1', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/month-end', '\App\Modules\Attendance\Controllers\AttendanceMonthController::save/$1', ['filter' => 'session']);
+$routes->get('my-overtime', '\App\Modules\Attendance\Controllers\OvertimeController::index', ['filter' => 'session']);
+$routes->post('my-overtime', '\App\Modules\Attendance\Controllers\OvertimeController::submit', ['filter' => 'session']);
+$routes->get('my-overtime/(:num)', '\App\Modules\Attendance\Controllers\OvertimeController::detail/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/overtime', '\App\Modules\Attendance\Controllers\OvertimeController::index/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/overtime/(:num)', '\App\Modules\Attendance\Controllers\OvertimeController::teamDetail/$1/$2', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/overtime/(:num)', '\App\Modules\Attendance\Controllers\OvertimeController::decide/$1/$2', ['filter' => 'session']);
+$routes->get('my-wfh', '\App\Modules\Attendance\Controllers\WorkFromHomeController::index', ['filter' => 'session']);
+$routes->post('my-wfh', '\App\Modules\Attendance\Controllers\WorkFromHomeController::request', ['filter' => 'session']);
+$routes->post('my-wfh/(:num)', '\App\Modules\Attendance\Controllers\WorkFromHomeController::decide/$1', ['filter' => 'session']);
+$routes->get('organization/(:num)/attendance/wfh', '\App\Modules\Attendance\Controllers\WorkFromHomeController::index/$1', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/wfh/(:num)', '\App\Modules\Attendance\Controllers\WorkFromHomeController::teamDecision/$1/$2', ['filter' => 'session']);

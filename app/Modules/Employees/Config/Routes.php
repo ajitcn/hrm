@@ -1,0 +1,81 @@
+<?php
+
+use CodeIgniter\Router\RouteCollection;
+
+/** @var RouteCollection $routes */
+$routes->group('organization', ['filter' => 'session'], static function (RouteCollection $routes): void {
+    foreach (['bank', 'identity', 'statutory'] as $kind) {
+        $privateController = '\App\Modules\Employees\Controllers\EmployeeSensitiveRecordsController::';
+        $routes->get('(:num)/employees/(:num)/private/' . $kind, $privateController . 'index/$1/$2/' . $kind);
+        $routes->post('(:num)/employees/(:num)/private/' . $kind, $privateController . 'save/$1/$2/' . $kind);
+        $routes->post('(:num)/employees/(:num)/private/' . $kind . '/reveal', $privateController . 'reveal/$1/$2/' . $kind);
+        $routes->get('(:num)/employees/onboarding/(:num)/private/' . $kind, $privateController . 'index/$1/$2/' . $kind . '/onboarding');
+        $routes->post('(:num)/employees/onboarding/(:num)/private/' . $kind, $privateController . 'save/$1/$2/' . $kind . '/onboarding');
+        $routes->post('(:num)/employees/onboarding/(:num)/private/' . $kind . '/reveal', $privateController . 'reveal/$1/$2/' . $kind . '/onboarding');
+    }
+    $routes->get('(:num)/employees', '\App\Modules\Employees\Controllers\EmployeesController::index/$1');
+    $routes->post('(:num)/employees', '\App\Modules\Employees\Controllers\EmployeesController::save/$1');
+    $details = '\App\Modules\Employees\Controllers\EmployeeDetailsController::';
+    $routes->get('(:num)/employees/(:num)', $details . 'index/$1/$2');
+    $routes->post('(:num)/employees/(:num)', $details . 'save/$1/$2');
+    $deductions = '\App\Modules\Employees\Controllers\EmployeeDeductionDraftsController::';
+    $routes->get('(:num)/employees/(:num)/deductions', $deductions . 'index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/deductions', $deductions . 'save/$1/$2');
+    $routes->get('(:num)/employees/onboarding/(:num)', $details . 'index/$1/$2/onboarding');
+    $routes->post('(:num)/employees/onboarding/(:num)', $details . 'save/$1/$2/onboarding');
+    $routes->get('(:num)/employees/future-starters', '\App\Modules\Employees\Controllers\EmployeeLifecycleListsController::futureStarters/$1');
+    $routes->get('(:num)/employees/leavers', '\App\Modules\Employees\Controllers\EmployeeLifecycleListsController::leavers/$1');
+    $routes->get('(:num)/employees/access-holders', '\App\Modules\Employees\Controllers\EmployeeRosterController::accessHolders/$1');
+    $routes->post('(:num)/employees/access-holders/(:num)', '\App\Modules\Employees\Controllers\EmployeeRosterController::saveAccessHolder/$1/$2');
+    $routes->get('(:num)/employees/reporting-lines', '\App\Modules\Employees\Controllers\EmployeeRosterController::reportingLines/$1');
+    $routes->post('(:num)/employees/reporting-lines/(:num)/manager', '\App\Modules\Employees\Controllers\EmployeeRosterController::saveReportingManager/$1/$2');
+    $routes->get('(:num)/employees/probation', '\App\Modules\Employees\Controllers\EmployeeLifecycleListsController::probation/$1');
+    $routes->get('(:num)/employees/(:num)/probation', '\App\Modules\Employees\Controllers\ProbationReviewController::index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/probation', '\App\Modules\Employees\Controllers\ProbationReviewController::save/$1/$2');
+    $routes->get('(:num)/employees/import', '\App\Modules\Employees\Controllers\EmployeeImportController::index/$1');
+    $routes->get('(:num)/employees/bulk', '\App\Modules\Employees\Controllers\EmployeeBulkActionsController::index/$1');
+    $routes->post('(:num)/employees/bulk/preview', '\App\Modules\Employees\Controllers\EmployeeBulkActionsController::preview/$1');
+    $routes->post('(:num)/employees/bulk/apply', '\App\Modules\Employees\Controllers\EmployeeBulkActionsController::apply/$1');
+    $routes->get('(:num)/employees/expiring-documents', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::expiring/$1');
+    $routes->post('(:num)/employees/expiring-documents/employee/(:num)', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::saveExpiring/$1/$2');
+    $routes->post('(:num)/employees/expiring-documents/onboarding/(:num)', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::saveExpiring/$1/$2/onboarding');
+    $routes->post('(:num)/employees/import', '\App\Modules\Employees\Controllers\EmployeeImportController::save/$1');
+    $routes->get('(:num)/employees/(:num)/employment', '\App\Modules\Employees\Controllers\EmploymentController::index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/employment', '\App\Modules\Employees\Controllers\EmploymentController::save/$1/$2');
+    $routes->get('(:num)/employees/(:num)/offboarding', '\App\Modules\Employees\Controllers\EmployeeOffboardingController::index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/offboarding', '\App\Modules\Employees\Controllers\EmployeeOffboardingController::save/$1/$2');
+    $routes->post('(:num)/employees/(:num)/offboarding/attendance-end', '\App\Modules\Employees\Controllers\EmployeeOffboardingController::recordAttendanceEnd/$1/$2');
+    $assets = '\App\Modules\Employees\Controllers\EmployeeAssetsController::';
+    $routes->post('(:num)/employees/(:num)/offboarding/assets', $assets . 'assign/$1/$2');
+    $routes->post('(:num)/employees/(:num)/offboarding/assets/(:num)/return', $assets . 'recordReturn/$1/$2/$3');
+    $photo = '\App\Modules\Employees\Controllers\EmployeePhotoController::';
+    $routes->get('(:num)/employees/(:num)/photo', $photo . 'index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/photo', $photo . 'save/$1/$2');
+    $routes->get('(:num)/employees/(:num)/photo/image', $photo . 'image/$1/$2');
+    $routes->get('(:num)/employees/onboarding/(:num)/photo', $photo . 'index/$1/$2/onboarding');
+    $routes->post('(:num)/employees/onboarding/(:num)/photo', $photo . 'save/$1/$2/onboarding');
+    $routes->get('(:num)/employees/onboarding/(:num)/photo/image', $photo . 'image/$1/$2/onboarding');
+    $workBranches = '\App\Modules\Employees\Controllers\EmployeeWorkBranchesController::';
+    $routes->get('(:num)/employees/(:num)/work-branches', $workBranches . 'index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/work-branches', $workBranches . 'save/$1/$2');
+    $routes->get('(:num)/employees/onboarding/(:num)/work-branches', $workBranches . 'index/$1/$2/onboarding');
+    $routes->post('(:num)/employees/onboarding/(:num)/work-branches', $workBranches . 'save/$1/$2/onboarding');
+    $letters = '\App\Modules\Employees\Controllers\EmployeeLettersController::';
+    $routes->get('(:num)/employees/(:num)/letters', $letters . 'index/$1/$2');
+    $routes->get('(:num)/employees/(:num)/letters/(experience|salary)', $letters . 'printLetter/$1/$2/$3');
+    $routes->get('(:num)/employees/onboarding/(:num)/letters', $letters . 'index/$1/$2/onboarding');
+    $routes->get('(:num)/employees/onboarding/(:num)/letters/(offer)', $letters . 'printLetter/$1/$2/$3/onboarding');
+    $routes->get('(:num)/employees/(:num)/documents', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/documents', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::save/$1/$2');
+    $routes->get('(:num)/employees/(:num)/documents/(:num)', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::download/$1/$2/$3');
+    $routes->get('(:num)/employees/onboarding/(:num)/documents', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::index/$1/$2/onboarding');
+    $routes->post('(:num)/employees/onboarding/(:num)/documents', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::save/$1/$2/onboarding');
+    $routes->get('(:num)/employees/onboarding/(:num)/documents/(:num)', '\App\Modules\Employees\Controllers\EmployeeDocumentsController::download/$1/$2/$3/onboarding');
+    $routes->get('(:num)/employees/(:num)/profile-requests', '\App\Modules\Employees\Controllers\ProfileRequestsController::index/$1/$2');
+    $routes->post('(:num)/employees/(:num)/profile-requests', '\App\Modules\Employees\Controllers\ProfileRequestsController::decide/$1/$2');
+});
+$routes->get('my-profile', '\App\Modules\Employees\Controllers\ProfileRequestsController::mine', ['filter' => 'session']);
+$routes->post('my-profile', '\App\Modules\Employees\Controllers\ProfileRequestsController::submit', ['filter' => 'session']);
+$routes->get('my-profile/photo', '\App\Modules\Employees\Controllers\EmployeePhotoController::mine', ['filter' => 'session']);
+$routes->post('my-profile/photo', '\App\Modules\Employees\Controllers\EmployeePhotoController::saveMine', ['filter' => 'session']);
+$routes->get('my-profile/documents/(:num)', '\App\Modules\Employees\Controllers\MyDocumentsController::download/$1', ['filter' => 'session']);

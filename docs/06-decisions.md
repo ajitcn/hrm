@@ -1,0 +1,114 @@
+# Decision and risk register
+
+## Client decisions — 9 December 2026
+
+| ID | Decision | Status |
+|---|---|---|
+| D01 | India is default; retain multiple companies, branches and future country support. | Decided; company and branch data still needed |
+| D02 | Phase one covers the complete application, responsive web on mobile and desktop. | Decided; prioritize delivery increments without removing scope |
+| D03 | Latest stable CI4 at bootstrap, pinned and compatibility-checked. | Decided; infrastructure details remain |
+| D04 | Users see others' details only through valid role and scoped permission. | Decided; detailed permission matrix remains |
+| D05 | No biometric system; authenticated Tap In and Tap Out for attendance. | Decided; account login/logout remains separate |
+| D11 | Client delegates standard payroll development choices; see [India payroll baseline](07-india-payroll-baseline.md). | Development defaults chosen; independent statutory and payment validation remains |
+| D12 | Employee offboarding uses a recorded notice, a clearance checklist and an explicit finalization. Scheduled last working day and actual exit are separate. Authorized Offboarding Tap Out records an audited checkout directly. Confirming exit deactivates the employee, revokes their grants and cancels pending invitations in the organization. Rehire enables later access restoration. | Direct checkout and automatic organization access removal approved by the client. Validate the checklist during HR acceptance. |
+| D13 | Additional work branches record a staff selection within the employee’s company. Home branch drives attendance scope and business date. | Development default for assigned branch visits |
+| D14 | Employee document reminders appear in the signed-in workspace. Document sharing is per-record, and retention dates create reviews without automatic deletion. | Development default, with retention approval and scanner configuration before real uploads |
+| D15 | Filing a payslip requires a reconciled payroll reference and review by a separate payroll administrator before publication. | Payroll inputs and distribution implemented, statutory and payment release gates remain |
+
+## Offboarding attendance correction
+
+When an employee has left with an open session, an authorized employee administrator with attendance review access can submit the actual end time and reason from Offboarding. A different authorized reviewer decides it through Attendance corrections. Approval closes the open session as a correction, preserving the original punches and locked payroll snapshots. The correction links the submitter, reviewer, and their reasons.
+
+## Attendance location decision
+
+On 12 December 2026 the client authorized an optional radius for Tap In and Tap Out. **D16** records the per-branch defaults: HR can manage assigned branches, and Organization Admins and explicitly authorized custom roles can manage the organization. Rules start off. A successful location check uses the recorded work branch and the current rule at each tap, with browser accuracy included in the radius check. This decision authorizes only location checks at the tap action.
+
+**D17** extends the same decision to multiple named locations per employee and adds a map editor for branch and employee rules. An enabled employee rule makes location checks compulsory for that employee. A tap may match an enabled personal location or the enabled rule for the relevant work branch. Branches with their rule off do not satisfy an employee-specific check. A different authorized administrator must manage an administrator’s own personal location rules.
+
+## Training decision
+
+**D18** uses administrator-recorded completion with an evidence note or a PDF. Certificates with an expiry date require a PDF. Courses can set default certificate validity in calendar months, captured on each new assignment. An employee can see their own record, and a separate authorized administrator records any change. HR manages assignments and evidence for employees in scope. The shared course catalog is managed with company-wide training administration or the applicable custom course permissions.
+
+## Confidential case decision
+
+**D19** separates case intake from content access. New cases are available to HR assigned to the case branch or organization and custom roles with confidential review permission. Older assigned cases remain restricted to the active reporter and the current eligible assignee. Organization Admins can route legacy cases without reading their contents. Intake actors cannot assign cases to themselves or route cases they submitted. Closure is explicit and makes the case read-only. Organization owners define retention before collecting real cases.
+
+## Employee opening leave defaults
+
+Each active balance-tracked leave type can define optional starting days in half-day increments. A new onboarding record or import captures the configured values. HR in scope and an employee administrator with organization-wide leave setup permission can adjust the choices before an account is linked. A linked employee receives at most one opening credit per type in the joining year, or the branch's current year if the joining date is blank. Archived types are excluded at posting. Opening credits do not recur and are independent of accruals and request eligibility.
+
+## Performance rating approval decision
+
+An authorized submitter may approve a rating for another employee when they explicitly select their own account in **Approval by**. This requires employee access, **Decide yearly increments**, and **Payroll Inputs** for the employee's branch. The normal rating version and salary checks apply, and the approval audit records that the submitter approved it. The shared queue still requires a different reviewer. This exception applies only to the performance rating workflow. It does not authorize employees to rate themselves or change payroll run, statutory, or payment approvals.
+
+An eligible reviewer may reject a pending yearly increment. Rejection requires a reason, closes the review for that year, retains the rating and proposed values in history, and produces no salary change. Use **Return for changes** when a revised rating is needed.
+
+## Statutory payroll configuration decision
+
+Under **D11**, the India configuration stage records company-wide PF, ESI and income-tax withholding policies and branch-specific professional tax policies. Separate preparers and reviewers record effective months and adjudicate replacements. Draft payroll preserves the selected policy versions as review evidence. The payroll and legal owners supply verified parameters and approve reconciled examples before they can affect final pay.
+
+The statutory reconciliation stage records independently verified external amounts against a saved calculation and its policy versions. A separate reviewer approves each employee reconciliation. Employee deductions reduce the draft balance and employer contributions are tracked separately. Final approval and payment remain separate release decisions.
+
+Final payroll uses one approved lock per company month, a separate payslip release, and whole-run confirmation of externally reconciled payments. Later financial corrections use source-linked inputs in open months. The client’s payroll and finance owners still approve production statutory calculation examples, bank upload formats, and the payment and filing process.
+
+## Same-day shifts
+
+The client requires same-day shifts across the application. New or edited shift hours must end after they start on the same branch-local date. New assignments and defaults must use same-day shift options. An older overnight shift remains visible for review. Replace existing assignments with a same-day shift if they still apply. Historical attendance, pending reviews and payroll snapshots retain their original evidence.
+
+Employee Tap Out closes at midnight in the timezone saved on the session. A blocked attempt leaves the original session open and records an audit event. On My Attendance, the dated **Tap Out** action keeps the recorded Tap In and asks only for the actual finishing time and reason. The server combines the time with the original session’s work date and timezone. The general correction form still accepts both actual times. The system matches the request to the employee’s open session on the original local work date. After submitting a correction for the open checkout, the employee can Tap In on a later work date while HR reviews the request. A successful new Tap In releases the earlier active session slot and preserves its raw punches. HR approval assigns the effective checkout to the original date. Audit events identify the actor, session, work date and outcome. The employee’s reason and HR’s review note stay on the scoped request.
+
+## Remaining implementation details and release risks
+
+The [operations and payroll delivery guide](10-operations-delivery.md) records the development defaults. Field duties require independent approval. WFH allowance is measured in half-days, and floating holidays use calendar-year selections. Emergency work reports are due at noon on the next local date. Arrears use the locked payable allocation. Loan and exit workpapers use approved terms provided by the organization. Company-specific statutory terms and payment approval remain with their designated owners.
+
+Tenant delivery profiles record subscription terms and requested channels. The platform operator controls plan enforcement. Live subscription charging and outbound messaging require the provider and release decisions in R07.
+
+| ID | Item | Owner / timing |
+|---|---|---|
+| R01 | Identify actual legal companies, branches, staff and rollout sequence; no pilot sites were specified. | Client/HR before data import |
+| R02 | Choose supported PHP/database versions, infrastructure, queue, storage, browser support and service providers. | Technical lead before bootstrap/integration |
+| R03 | Define detailed role/permission and approval matrix, including shared HR and self-approval escalation. | HR/security during design |
+| R04 | Define offline attendance or use manual correction during outages; browser offline timestamps are untrusted. | Operations before offline implementation |
+| R05 | Verify India leave and payroll policy, effective statutory provisions, employer coverage, state rules and bank formats. | Payroll/legal before real payroll |
+| R06 | Specify outstation, travel, costs, holiday work, overtime and additional country packs. | Operations/payroll during design |
+| R07 | Define notifications, external integrations, future AI features and subscription billing boundaries and credentials. | Product/security before activation |
+| R08 | Establish retention, access controls, backup RPO/RTO, incident owners, import mapping and recovery. | IT/security before production |
+| R09 | Independently reconcile payroll examples and actual company data; complete UAT and release checks. | Payroll/finance before payment |
+
+Record further decisions with wording, scope, effective date, owner and evidence. Delegated development defaults do not establish current legal rates or independently validate actual payments.
+
+The implementation for R06 adds approved BDT policy calculation and workpapers, final review and lock, bank-file generation, external settlement recording, and filing evidence. Bangladesh payroll and legal approval is required before production use. For R05 and R09, the checked India fixture establishes arithmetic and file behavior; legal jurisdiction, employer policy, bank specification and actual employer sign-off are still required. [Payroll production acceptance](11-payroll-production-acceptance.md)
+
+The implementation for R07 adds opt-in announcement notifications and Stripe-hosted subscription setup and status tracking. Production configuration requires provider approval, verified contacts and sender setup, and approved billing terms. [Operations and payroll delivery](10-operations-delivery.md)
+
+The 16 December completion work adds signed-in workflow reminders, an 11:00 branch-local attendance follow-up, opt-in milestone visibility, private preset recognition, timesheet review, and policy acknowledgment. Official tax certificates are supplied by payroll owners and published by a separate reviewer. Tenant plan enforcement is voluntary and starts off. The seat count covers active employee records. The platform operator selects access to work, duties, expenses and training. Stripe status is informational for this access decision. [Operations and payroll delivery](10-operations-delivery.md)
+
+## Implemented organization access
+
+| Role | Workspace access |
+|---|---|
+| Platform Super Admin | Platform organization administration and appointment of Organization Admins. Organization data access requires a separate organization grant. |
+| Organization Admin | Organization-wide configuration, employee administration, access grants, and access history. Platform Super Admin manages appointments and manual revocations. A recorded employment exit revokes the employee's grants in that organization, including Organization Admin. |
+| HR, entire organization | Organization-wide HR operations, approval queues, access, and configuration. Company payroll and releases continue to enforce the applicable approval, audit, and payroll policy rules. |
+| HR, assigned branch | HR operations and approvals for assigned branches, including employee records, invitations tied to onboarding, attendance, leave, confidential review, work, training, performance, expenses, helpdesk, employee payroll and private records, holiday calendars, and branch defaults. |
+| Branch manager | Attendance review, CSV export, and Planner for explicitly assigned active branches. |
+| Custom role | Explicit company-wide permissions. Managing organization grants, custom roles and access history requires Organization Admin or company-wide HR. |
+| Employee | Own attendance and profile summary through their linked active employee record. Revoking their employee grant suspends self-service attendance. |
+
+Organization Admins and company-wide HR can revoke and restore non-admin grants from Users & access. Access history records invitation, role and grant events for the selected organization. Branch permissions are evaluated per action, so an unrelated role in another branch cannot extend the HR grant. Company-wide configuration and access management, shared master edits, company payroll runs and platform management retain their scope and approval boundaries. Private record reveals still require an audited reason.
+
+## HR self-review of attendance corrections
+
+The organization dashboard and Approvals inbox share one Attendance correction count. Include pending corrections from the signed-in employee in the same organization once, even if another reviewer is required. In that case show View request with the employee's own self-service link. Visibility in this list alone never grants decision rights.
+
+The client approved an additional self-review exception for active employees with an active HR grant. They can approve or reject corrections submitted through their own attendance self-service. A branch HR grant must cover both the request's recorded branch and the employee's current branch. Company-wide HR covers both within the same organization. Other grants cannot extend HR self-review scope. The decision requires a reason and is flagged as self-review in the attendance audit. Legacy Offboarding checkout requests still require a different reviewer.
+
+## Minimum working hours
+
+Contracted hours are an optional alternative to fixed durations. For each date, use the weekly hours and weekly-off pattern in force that day. Divide the rounded weekly minutes over scheduled days in that Monday–Sunday week. Allocate leftover minutes to the earliest workdays. Holidays and leave do not increase other days' targets. Round percentage cutoffs up to whole minutes. The suggested Present and Half-day percentages are 100 and 50. On approved half-day leave, halve both the contract target and the Present requirement, rounding up.
+
+Report shortfall and excess separately against each finalized eligible day's target. Never net one against the other. Missing or unusable contract data requires verification before including those days in payroll. Existing day allocations determine absence deductions. Extra hours do not authorize overtime pay and shortfalls do not trigger an additional hourly deduction. New attendance locks retain daily comparisons. Do not backfill previous locks.
+
+Work defaults store an optional effective-dated pair of minimum durations in minutes. Existing settings stay disabled until enabled. Branches inherit the pair together or set their own pair or disable it. The suggested 04:00 and 08:00 cutoffs are configurable. Compare completed work against inclusive cutoffs after shift end, or after local day end for punches without a known shift. Sum intervals after approved corrections and recorded breaks, excluding gaps. Pending corrections and open or invalid sessions cannot cause a short-hours deduction.
+
+For eligible workdays, Present, Half-day and Absent correspond to zero, one and two unpaid absence half-units before payroll review. On approved half-day leave, meeting the Half-day minimum satisfies the remaining work requirement. Otherwise only the uncovered half is absent. Payroll determines whether the leave itself is unpaid. Full leave, holidays and weekly offs are exempt. Preserve outside-employment dates, independent worksheet approval and locked snapshots.

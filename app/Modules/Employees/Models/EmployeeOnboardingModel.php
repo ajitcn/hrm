@@ -29,16 +29,57 @@ final class EmployeeOnboardingModel extends OrganizationScopedModel
             ?? throw new DomainException('Select a pending employee from this organization.');
     }
 
+    public function changeUnlinkedContact(array $scope, array $draft, string $email, int $branch): void
+    {
+        if ($draft['invite_id'] !== null && $this->db->table('hr_invites')->where([
+            'tenant_id' => $scope['tenant_id'], 'company_id' => $scope['company_id'], 'id' => $draft['invite_id'],
+            'onboarding_id' => $draft['id'], 'accepted_at' => null, 'revoked_at' => null, 'expires_at >' => gmdate('Y-m-d\TH:i:s\Z'),
+        ])->countAllResults()) {
+            throw new DomainException('Cancel the pending invitation before changing the work email or branch.');
+        }
+        $this->inOrganization($scope)->where(['id' => $draft['id'], 'employee_id' => $draft['employee_id']])
+            ->update(['email' => $email, 'branch_id' => $branch, 'invite_id' => null]);
+    }
+
+    public function unlinked(array $scope, int $employeeId): array
+    {
+        return $this->inOrganization($scope)->where('employee_id', $employeeId)->get()->getRowArray()
+            ?? throw new DomainException('The original employee record is unavailable.');
+    }
+
+    /** After HR completes the record, only an active employee without a login may still be invited. */
+    public function lockInvitable(array $scope, int $id): array
+    {
+        $draft = $this->lockRow($scope, $id);
+        if ($draft['employee_id'] !== null) {
+            $employee = (new EmployeeModel($this->db))->lockAtExpectedBranch($scope, (int) $draft['employee_id'], true);
+            if ($employee['user_id'] !== null || (int) $employee['branch_id'] !== (int) $draft['branch_id']) {
+                throw new DomainException('The employee account or branch has changed.');
+            }
+        }
+        return $draft;
+    }
+
     public function lockPending(array $scope, int $id): array
     {
+        $draft = $this->lockRow($scope, $id);
+        if ($draft['employee_id'] !== null) {
+            throw new DomainException('Select a pending employee from this organization.');
+        }
+        return $draft;
+    }
+
+    private function lockRow(array $scope, int $id): array
+    {
         // Serialize setup edits with invitation acceptance before reading the current draft.
-        $query = $this->inOrganization($scope)->where(['id' => $id, 'employee_id' => null]);
+        $query = $this->inOrganization($scope)->where('id', $id);
         if ($this->db->DBDriver === 'MySQLi') {
             return $this->db->query($query->getCompiledSelect() . ' FOR UPDATE')->getRowArray()
                 ?? throw new DomainException('Select a pending employee from this organization.');
         }
         $query->set('id', 'id', false)->update();
-        return $this->requirePending($scope, $id);
+        return $this->inOrganization($scope)->where('id', $id)->get()->getRowArray()
+            ?? throw new DomainException('Select an employee from this organization.');
     }
 
     public function updatePending(array $scope, int $id, ?int $inviteId, array $values, bool $keepInvitation = false): void

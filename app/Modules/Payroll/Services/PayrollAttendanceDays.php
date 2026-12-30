@@ -24,6 +24,16 @@ final class PayrollAttendanceDays
         'absence_half' => [2, 0, 1], 'absence_full' => [2, 0, 2], 'split' => [2, 1, 1],
     ];
 
+    public function requireLeaveDecisions(array $input, array $leaveDays): void
+    {
+        foreach ($leaveDays as $day => $_) {
+            $code = $input['days'][$day] ?? '';
+            if (! is_string($code) || ! isset(self::LABELS[$code])) {
+                throw new DomainException("Choose a status for approved leave on day $day. The default for blank days does not apply.");
+            }
+        }
+    }
+
     public function applyWeeklyOff(array $input, array $offDays): array
     {
         if (($input['mode'] ?? null) !== 'include') {

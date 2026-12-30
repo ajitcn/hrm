@@ -81,9 +81,29 @@ final class OpeningLeave
         return array_map(self::units(...), $changes);
     }
 
-    /** Post only from a newly created employee transaction using the approved onboarding snapshot. */
+    public function planned(array $employee, array $snapshot, string $date, bool $draft): array
+    {
+        $policy = (new AssignedLeavePolicy($this->db))->resolve($employee, $date, $draft);
+        foreach ($policy['settings']['types'] ?? [] as $id => $rule) {
+            if (($rule['access'] ?? '') === 'deny' || isset($rule['accrual'])) {
+                unset($snapshot['units'][$id]);
+            }
+            if (($rule['accrual']['mode'] ?? '') === 'annual') {
+                $snapshot['units'][$id] = $rule['accrual']['units'];
+            }
+        }
+        if ($policy !== null) {
+            $snapshot['policy_version'] = $policy['id'];
+            $snapshot['actor'] ??= $policy['actor_id'];
+        }
+        return $snapshot;
+    }
+
+    /** Only onboarding fallback values are used for types without an explicit entitlement rule. */
     public function post(Administration $admin, array $employee, array $snapshot, string $localDate): void
     {
+        $profile = json_decode($employee['onboarding_profile'] ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+        $snapshot = $this->planned($employee, $snapshot, max($localDate, $profile['start_date'] ?? ''), false);
         $credits = array_filter($snapshot['units'] ?? [], static fn ($units): bool => (int) $units > 0);
         if ($credits === []) {
             return;
@@ -96,7 +116,6 @@ final class OpeningLeave
         if ($actor === (int) $employee['user_id']) {
             throw new DomainException('Ask another authorized administrator to set the opening leave for your employee record.');
         }
-        $profile = json_decode($employee['onboarding_profile'] ?? '{}', true, flags: JSON_THROW_ON_ERROR);
         $year = (int) substr(($profile['start_date'] ?? '') ?: $localDate, 0, 4);
         if (LeavePresenter::year($year, 0) === 0) {
             throw new DomainException('Choose a joining date in a supported leave balance year.');
@@ -112,6 +131,7 @@ final class OpeningLeave
             ]);
             $admin->record($actor, 'leave_balance.opening', $id, $context, null, [
                 'employee_id' => $employee['id'], 'type_id' => $type, 'year' => $year, 'units' => (int) $units,
+                'policy_version' => $snapshot['policy_version'] ?? null,
             ]);
         }
     }

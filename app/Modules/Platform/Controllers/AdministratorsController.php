@@ -45,9 +45,12 @@ final class AdministratorsController extends PlatformController
             if ($company === null || strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
                 throw new DomainException('Enter a valid email and select an organization.');
             }
-            $code = $admin->invite((int) auth()->id(), $company, null, 'org_admin', $email);
-            session()->setFlashdata('invite_code', $code);
-            return 'Invitation created.';
+            $result = $admin->inviteWithDelivery((int) auth()->id(), $company, null, 'org_admin', $email);
+            session()->remove('invite_code');
+            if (isset($result['invite_code'])) {
+                session()->setFlashdata('invite_code', $result['invite_code']);
+            }
+            return $result['message'];
         });
     }
 

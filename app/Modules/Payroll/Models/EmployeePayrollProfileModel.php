@@ -8,12 +8,23 @@ final class EmployeePayrollProfileModel extends OrganizationScopedModel
 {
     protected $table = 'hr_employee_payroll_profiles';
 
-    public function forEmployee(array $employee): array
+    public function forEmployee(array $employee, ?string $asOf = null): array
     {
-        return $this->inOrganization($employee)->select($this->table . '.*, s.monthly_minor, s.currency')
+        $profiles = $this->inOrganization($employee)->select($this->table . '.*, s.monthly_minor, s.currency')
             ->join('hr_employee_salary_details s', 's.id = ' . $this->table . '.salary_id AND s.employee_id = ' . $this->table . '.employee_id'
                 . ' AND s.tenant_id = ' . $this->table . '.tenant_id AND s.company_id = ' . $this->table . '.company_id')
             ->where($this->table . '.employee_id', $employee['id'])->orderBy($this->table . '.effective_month', 'DESC')->get()->getResultArray();
+        if ($asOf !== null) {
+            $changes = (new PayrollApplicabilityModel($this->db))->effective($employee, array_column($profiles, 'id'), $asOf);
+            foreach ($profiles as $i => $profile) {
+                $change = $changes[$employee['id']][$profile['id']] ?? null;
+                if ($change !== null) {
+                    $profiles[$i]['applicability'] = $change['applicability'];
+                    $profiles[$i]['settings_month'] = $change['effective_month'];
+                }
+            }
+        }
+        return $profiles;
     }
 
     public function latest(array $employee): ?array

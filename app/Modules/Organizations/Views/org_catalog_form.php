@@ -34,7 +34,7 @@
             </div>
             <?php endif ?>
             <?php if ($item === [] || $form['saturdayPreset']): ?>
-                <p class="muted field-help">Assign this pattern under Work schedule on each employee or onboarding record that needs it.</p>
+                <p class="muted field-help">Choose this pattern under Attendance &amp; Leaves when adding or editing an employee. Changes to an existing employee need an effective date.</p>
             <?php endif ?>
         </fieldset>
     <?php elseif (in_array($kind, ['attendance', 'leave'], true)): ?>

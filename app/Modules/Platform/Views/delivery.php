@@ -8,6 +8,14 @@
     ], ['saveData' => false]) ?>
 <?= $this->endSection() ?>
 <?= $this->section('workspace') ?>
+<section class="card record-panel">
+    <?= view('components/record_toolbar', ['toolbar' => [
+        'heading' => 'Email & SMTP', 'meta' => 'Platform sender for invitations and announcements',
+        'controls' => view('components/record_action', ['recordAction' => [
+            'label' => 'Configure SMTP', 'icon' => 'mail', 'href' => site_url('admin/delivery/smtp'), 'quiet' => true,
+        ]], ['saveData' => false]),
+    ]], ['saveData' => false]) ?>
+</section>
 <?php if ($tenant === 0): ?>
     <section class="card record-panel">
         <?= view('components/record_toolbar', ['toolbar' => ['heading' => 'Tenant plan']], ['saveData' => false]) ?>

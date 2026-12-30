@@ -1,7 +1,7 @@
 <?php if (isset($runNavigation)): ?>
     <?= view('App\Modules\Payroll\Views\payroll_run_navigation', ['runNavigation' => $runNavigation], ['saveData' => false]) ?>
 <?php endif ?>
-<section class="card record-panel">
+<section class="card record-panel payroll-stage-summary">
     <?php ob_start(); ?>
         <a class="button quiet" href="<?= esc($workspace['back'], 'attr') ?>">Saved calculation</a>
         <?php if (isset($workspace['finalUrl'])): ?>

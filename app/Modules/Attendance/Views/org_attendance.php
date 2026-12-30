@@ -45,9 +45,16 @@
             'activeFilterCount' => $activeFilterCount, 'context' => $filterContext,
         ], ['saveData' => false]) ?>
         <form method="get" action="<?= esc(site_url($path), 'attr') ?>" aria-label="Filter attendance sessions">
-            <label>Employee
-                <input name="q" type="search" value="<?= esc($attendanceFilters['q'], 'attr') ?>" placeholder="Name or employee number" maxlength="100">
-            </label>
+            <?php if ($selectedEmployee !== ''): ?>
+                <input type="hidden" name="employee" value="<?= (int) $attendanceFilters['employee'] ?>">
+                <div><strong><?= esc($selectedEmployee) ?></strong>
+                    <a href="<?= esc($clearEmployeeUrl, 'attr') ?>">Show all employees</a>
+                </div>
+            <?php else: ?>
+                <label>Employee
+                    <input name="q" type="search" value="<?= esc($attendanceFilters['q'], 'attr') ?>" placeholder="Name or employee number" maxlength="100">
+                </label>
+            <?php endif ?>
             <label>Branch
                 <select name="branch">
                     <option value="">All authorized branches</option>
@@ -95,6 +102,7 @@
     <?= view('components/pager', ['page' => $attendancePage, 'more' => $attendanceHasMore, 'filters' => $attendanceFilters], ['saveData' => false]) ?>
 </div>
 
+<?= view('App\Modules\Attendance\Views\resolution_forms', ['forms' => $resolutionForms ?? []], ['saveData' => false]) ?>
 <?php foreach ($reports as $report): ?>
     <section class="card org-editor" id="<?= esc($report['id'], 'attr') ?>" data-record-editor tabindex="-1">
         <h2>Work report</h2>

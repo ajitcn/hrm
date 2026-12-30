@@ -9,9 +9,17 @@ class AnnouncementTransport
     private const MESSAGE = 'You have a new announcement. Sign in to your HR workspace and open My notifications.';
     public const CHANNELS = ['email', 'sms', 'whatsapp'];
 
+    public function __construct(private ?SmtpDelivery $smtp = null)
+    {
+    }
+
     public function configured(string $channel): bool
     {
         if ($channel === 'email') {
+            $this->smtp ??= new SmtpDelivery(db_connect());
+            if ($this->smtp->configured('announcements')) {
+                return true;
+            }
             return config('Email')->protocol === 'smtp' && config('Email')->SMTPHost !== ''
                 && filter_var(config('Email')->fromEmail, FILTER_VALIDATE_EMAIL) !== false;
         }
@@ -32,6 +40,9 @@ class AnnouncementTransport
             return false;
         }
         if ($channel === 'email') {
+            if ($this->smtp->configured('announcements')) {
+                return $this->smtp->send($destination, 'New HR announcement', self::MESSAGE);
+            }
             $config = config('Email');
             return Services::email(null, false)
                 ->setFrom($config->fromEmail, $config->fromName)->setTo($destination)

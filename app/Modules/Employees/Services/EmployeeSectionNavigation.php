@@ -18,14 +18,19 @@ final class EmployeeSectionNavigation
                 'private/identity' => ['Identity records', 'employee_identity', 'key'],
             ];
         } elseif (in_array($current, self::PAYROLL, true)) {
+            if (! $draft) {
+                $pages['payroll'] = ['Salary & Compensation', 'payroll_inputs', 'deduction'];
+                $pages['deductions'] = ['Deduction plans', 'payroll_inputs', 'deduction'];
+                if (in_array('payroll_inputs', $permissions, true)) {
+                    $pages['employment'] = ['Advances & history', 'employees', 'clock'];
+                }
+            }
             $pages += [
                 'private/bank' => ['Bank details', 'payroll_inputs', 'deduction'],
                 'private/statutory' => ['Statutory IDs', 'payroll_inputs', 'key'],
             ];
             if (! $draft) {
                 $pages += [
-                    'payroll' => ['Salary structure', 'payroll_inputs', 'deduction'],
-                    'deductions' => ['Deduction plans', 'payroll_inputs', 'deduction'],
                     'payslips' => ['Payslips', 'payroll_inputs', 'file'],
                 ];
                 if ($taxCertificates) {
@@ -33,6 +38,9 @@ final class EmployeeSectionNavigation
                 }
             }
         } elseif (in_array($current, ['employment', 'profile-requests', 'probation', 'training', 'offboarding', 'exit-settlement', 'performance'], true)) {
+            if (! $draft && in_array($current, ['employment', 'performance', 'exit-settlement'], true)) {
+                $pages['payroll'] = ['Salary & Compensation', 'payroll_inputs', 'deduction'];
+            }
             $pages += [
                 'employment' => ['Employment history', 'employees', 'clock'],
                 'profile-requests' => ['Profile requests', 'employees', 'audit'],

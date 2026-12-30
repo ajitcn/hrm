@@ -1,7 +1,7 @@
 <?php if (isset($runNavigation)): ?>
     <?= view('App\Modules\Payroll\Views\payroll_run_navigation', ['runNavigation' => $runNavigation], ['saveData' => false]) ?>
 <?php endif ?>
-<section class="card record-panel">
+<section class="card record-panel payroll-stage-summary">
     <?php ob_start(); ?>
         <a class="button quiet" href="<?= esc($proposal['back'], 'attr') ?>">Saved calculation</a>
         <?php if ($proposal['existing'] !== null): ?>
@@ -10,7 +10,7 @@
     <?= view('components/record_toolbar', ['toolbar' => ['heading' => 'Run review', 'controls' => ob_get_clean()]], ['saveData' => false]) ?>
     <?php if ($proposal['block'] !== null): ?><p role="status"><?= esc($proposal['block']) ?></p><?php endif ?>
     <?php if ($proposal['count'] !== null): ?>
-        <p><?= (int) $proposal['count'] ?> employees with approved statutory reconciliation</p>
+        <p class="payroll-checks"><span class="badge employee-status-badge" data-status-tone="success"><?= (int) $proposal['count'] ?> employees with approved statutory reconciliation</span></p>
         <dl class="attendance-dashboard-facts">
             <?php foreach ($proposal['total'] as $label => $value): ?>
                 <div><dt><?= esc($label) ?></dt><dd><?= esc($value) ?></dd></div>

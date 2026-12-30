@@ -50,6 +50,15 @@ check(str_contains($previewMarkup, 'id="capture-payroll-draft" data-record-edito
     && str_contains($previewMarkup, 'Awaiting review') && ! str_contains($previewMarkup, 'INR 919.19'),
     'The live UI uses the shared centered form and displays only approved monetary inputs in its evidence list');
 
+$request->setGlobal('get', ['month' => $draftPeriod, 'view' => 'one-time', 'status' => 'approved']);
+$approvedInputs = html_entity_decode($draftController->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+check(str_contains($approvedInputs, 'INR 700.75') && ! str_contains($approvedInputs, '>Awaiting review</span>')
+    && str_contains($approvedInputs, "payroll/drafts?month=$draftPeriod&view=one-time")
+    && str_contains($approvedInputs, 'aria-label="Change payroll month"'), 'Draft status filters preserve the selected payroll month');
+$request->setGlobal('get', ['month' => $draftPeriod, 'status' => 'checks']);
+$draftChecks = $draftController->index($company)->getBody();
+check(str_contains($draftChecks, 'draft-checks') && ! str_contains($draftChecks, '>Inputs recorded</span>'),
+    'The draft checks shortcut displays only employees with flagged inputs');
 $firstHash = $draftRuns->hash($sources);
 $request->setMethod('POST');
 $request->setGlobal('post', ['month' => $draftPeriod, 'request_key' => $runKey, 'source_hash' => $firstHash, 'reason' => $captureReason]);

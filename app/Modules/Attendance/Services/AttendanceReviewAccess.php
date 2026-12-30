@@ -63,6 +63,11 @@ final class AttendanceReviewAccess
 
     public function canReviewCorrection(array $employee, array $request, ?int $managerUser): bool
     {
+        if (isset($request['staff_submitted_by']) && in_array($this->actor, [
+            (int) $request['staff_submitted_by'], (int) $employee['user_id'],
+        ], true)) {
+            return false;
+        }
         $branch = (int) $request['branch_id'];
         if ($this->actor !== (int) $employee['user_id']) {
             return $this->canReview($employee, $branch, $managerUser);
@@ -73,6 +78,14 @@ final class AttendanceReviewAccess
             && ($request['offboarding_submitted_by'] ?? null) === null
             && in_array('attendance', $this->access['permissions'], true)
             && ($hrBranches === null || array_diff([$branch, (int) $employee['branch_id']], $hrBranches) === []);
+    }
+
+    public function canPropose(array $employee, int $branch): bool
+    {
+        $allowed = AdminAccess::branchesFor($this->access, 'attendance_review');
+        return in_array('attendance_review', $this->access['permissions'], true)
+            && ($allowed === null || array_diff([$branch, (int) $employee['branch_id']], $allowed) === [])
+            && $this->canReview($employee, $branch, null);
     }
 
     public function requireReview(array $employee, int $branch, ?int $managerUser): void

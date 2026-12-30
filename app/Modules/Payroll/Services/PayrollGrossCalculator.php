@@ -103,11 +103,15 @@ final class PayrollGrossCalculator
             return $row + ['state' => 'blocked', 'checks' => array_values($checks)];
         }
         $fixed = [];
+        $basic = 0;
         if ($row['payableUnits'] > 0) {
             foreach (EmployeePayrollProfiles::COMPONENTS as $key => $label) {
                 $base = $components[$key];
                 // Prorate and round each component separately using integer minor units.
                 $amount = intdiv($base * $row['payableUnits'] + intdiv($denominator, 2), $denominator);
+                if ($key === 'basic') {
+                    $basic = $amount;
+                }
                 $fixed[] = [
                     'label' => $label, 'kind' => 'fixed', 'base' => $base, 'amount' => $amount, 'reference' => $salary['month'],
                     'sourceId' => $salary['id'], 'sourceRevision' => $salary['profile']['id'],
@@ -117,6 +121,16 @@ final class PayrollGrossCalculator
         $fixedTotal = array_sum(array_column($fixed, 'amount'));
         $variableTotal = array_sum(array_column($oneTime['variable'], 'amount'));
         $gross = $fixedTotal + $variableTotal;
+        $other = $salary['profile']['deductions']['other'] ?? null;
+        if ($other && $other['value'] > 0) {
+            $amount = SalaryDeductions::amount($other, $gross, $basic);
+            $deductions[] = [
+                'label' => $other['name'], 'kind' => 'deduction', 'amount' => $amount,
+                'base' => match ($other['basis']) { 'basic' => $basic, 'gross' => $gross, default => $amount },
+                'reference' => 'Monthly deduction · ' . SalaryDeductions::describe($other),
+                'sourceType' => 'salary_deduction', 'sourceId' => $salary['profile']['id'],
+            ];
+        }
         $reimbursed = array_sum(array_column($oneTime['reimbursement'], 'amount'));
         $deducted = array_sum(array_column($deductions, 'amount'));
         $balance = $gross + $reimbursed - $deducted;

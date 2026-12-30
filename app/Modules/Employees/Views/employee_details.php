@@ -49,6 +49,14 @@
         </dl>
     </section>
     <section class="card employee-detail-overview" aria-label="Employee profile">
+        <?php if ($canCompleteSetup): ?>
+            <div class="workspace-actions">
+                <?= view('components/record_action', ['recordAction' => [
+                    'label' => 'Complete setup without login', 'href' => '#complete-setup', 'icon' => 'profile', 'editor' => true,
+                ]], ['saveData' => false]) ?>
+                <small class="muted">Open all HR records now. Employee sign-in is optional.</small>
+            </div>
+        <?php endif ?>
         <?= view('App\Modules\Employees\Views\org_employee_profile', $record, ['saveData' => false]) ?>
     </section>
     <?php if ($actionGroups !== []): ?>
@@ -61,7 +69,7 @@
                     <?php foreach ($links as $link): ?>
                         <li>
                             <?php if (! empty($link['submit'])): ?>
-                                <?= form_open($formData['action'], ['id' => 'employee-invitation'], ['action' => 'invite', 'draft_id' => (string) $record['employee']['id']]) ?>
+                                <?= form_open($formData['action'], ['id' => 'employee-invitation'], ['action' => $link['action']]) ?>
                                     <button type="submit" class="employee-detail-action">
                                         <?= view('components/icon', ['icon' => $link['icon']], ['saveData' => false]) ?>
                                         <?= esc($link['label']) ?>
@@ -82,11 +90,45 @@
     <?php endif ?>
 </div>
 
+<?php foreach ($setupEditors as $setup): ?>
+    <section class="card org-editor" id="<?= esc($setup['id'], 'attr') ?>" data-record-editor tabindex="-1">
+        <h2><?= esc($setup['title']) ?></h2>
+        <?= form_open($formData['action'], ['class' => 'stack'], [
+            'action' => 'complete-setup', 'destination' => $setup['destination'],
+        ]) ?>
+            <p>Activate <strong><?= esc($record['employee']['name']) ?></strong> for HR, attendance and payroll. This uses an employee seat and applies the saved opening leave and starting salary.</p>
+            <p>No invitation is sent. You can invite the employee later. An existing invitation stays valid until it expires or is cancelled.</p>
+            <div class="workspace-actions">
+                <button type="button" class="quiet" data-record-editor-close>Cancel</button>
+                <button type="submit"><?= $setup['destination'] === '' ? 'Activate employee record' : 'Activate and continue' ?></button>
+            </div>
+        <?= form_close() ?>
+    </section>
+<?php endforeach ?>
+<?php if ($startingSalaryEditor !== null): ?>
+    <section class="card org-editor" id="starting-salary" data-record-editor tabindex="-1">
+        <h2><?= esc($startingSalaryEditor['label']) ?></h2>
+        <?= form_open($formData['action'], ['class' => 'stack'], [
+            'action' => 'starting-salary', 'salary_version' => $startingSalaryEditor['version'],
+        ]) ?>
+            <p><strong><?= esc($record['employee']['name']) ?></strong> · Starting monthly pay</p>
+            <?= view('App\Modules\Employees\Views\starting_salary_fields', [
+                'salaryCurrency' => $formData['salaryCurrency'], 'startingSalary' => $record['startingSalary'], 'required' => true,
+                'startingSetup' => $formData['startingSetup'] ?? null,
+            ], ['saveData' => false]) ?>
+            <p class="muted">This amount transfers to salary history when HR completes setup or the employee accepts an invitation.</p>
+            <div class="workspace-actions">
+                <button type="button" class="quiet" data-record-editor-close>Cancel</button>
+                <button type="submit">Save starting salary</button>
+            </div>
+        <?= form_close() ?>
+    </section>
+<?php endif ?>
 <?php if ($canCancelInvitation): ?>
     <section class="card org-editor" id="cancel-employee-invitation" data-record-editor tabindex="-1">
         <h2>Cancel pending invitation</h2>
         <?= form_open($formData['action'], ['class' => 'stack'], [
-            'action' => 'cancel-invitation', 'invite_id' => (string) $record['employee']['invite_id'],
+            'action' => $cancelAction, 'invite_id' => (string) $record['employee']['invite_id'],
         ]) ?>
             <p>The invitation link will stop working. You can update the employee record and create a new invitation.</p>
             <div class="workspace-actions">

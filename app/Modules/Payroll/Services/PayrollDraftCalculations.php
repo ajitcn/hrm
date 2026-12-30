@@ -150,7 +150,9 @@ final class PayrollDraftCalculations
 
     private function earningsInputs(array $snapshot): array
     {
-        return array_map(static fn (array $person): array => ['salary' => $person['salary'], 'oneTime' => $person['oneTime']], $snapshot['people']);
+        return array_map(static fn (array $person): array => [
+            'salary' => $person['salary'], 'oneTime' => $person['oneTime'], 'ptGroup' => $person['ptGroup'] ?? null,
+        ], $snapshot['people']);
     }
 
     private function encode(array $data): string

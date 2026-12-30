@@ -39,6 +39,7 @@
         <?= view('components/pager', $monthReport['pager'], ['saveData' => false]) ?>
     </div>
 
+    <?= view('App\Modules\Attendance\Views\resolution_forms', ['forms' => $resolutionForms], ['saveData' => false]) ?>
     <?php foreach ($monthReport['actions'] as $recordAction): ?>
         <section class="card org-editor" id="month-review-<?= esc($recordAction['state'], 'attr') ?>" data-record-editor tabindex="-1">
             <h2><?= esc($recordAction['label']) ?></h2>

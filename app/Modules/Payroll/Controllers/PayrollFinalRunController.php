@@ -38,14 +38,16 @@ final class PayrollFinalRunController extends PayrollOrganizationController
         $month = PayrollPreparation::month($this->request->getGet('month'), new DateTimeZone($org['timezone']));
         $state = $this->request->getGet('state');
         $filters = [
-            'state' => is_string($state) && isset(PayrollFinalRuns::STATES[$state]) ? $state : '',
+            'state' => is_string($state) && isset(PayrollFinalPresenter::FILTERS[$state]) ? $state : '',
             'month' => $month?->format('Y-m') ?? '', 'page' => min(100000, RecordQuery::positiveId($this->request->getGet('page')) ?? 1),
         ];
         $records = $model->register($scope, $filters['state'], $month?->format('Y-m-d'), ($filters['page'] - 1) * 25);
-        $register = (new PayrollFinalPresenter($companyId))->register($records, $filters);
+        $register = (new PayrollFinalPresenter($companyId))->register(
+            $records, $filters, $model->registerCounts($scope, $month?->format('Y-m-d')),
+        );
         $register['draftRunsUrl'] = site_url("organization/$companyId/payroll/drafts")
             . ($month === null ? '' : '?' . http_build_query(['month' => $filters['month']]));
-        $delivery = [];
+        $delivery = [['label' => 'Open draft runs', 'href' => $register['draftRunsUrl'], 'icon' => 'file']];
         if ((new PayrollBankLayoutModel())->ready() && array_intersect(
             [PayrollFinalRuns::PREPARE, PayrollFinalRuns::APPROVE, PayrollBankFiles::EXPORT], $permissions,
         ) !== []) {
@@ -55,8 +57,13 @@ final class PayrollFinalRunController extends PayrollOrganizationController
             $delivery[] = ['label' => 'Statutory filings', 'href' => site_url("organization/$companyId/payroll/filings"), 'icon' => 'audit', 'quiet' => true];
         }
         return $this->finalPage(compact('org', 'permissions', 'register') + [
-            'secondaryRecordActions' => array_slice($delivery, 1),
-        ], 'Final payroll', 'final_payroll_runs', $delivery[0] ?? null);
+            'secondaryRecordActions' => $delivery,
+            'pageDescription' => 'Open a locked run to record an external payment or publish employee payslips.',
+        ], 'Payslips & Payments', 'final_payroll_runs', [
+            'label' => 'Process Payroll', 'icon' => 'calendar',
+            'href' => site_url("organization/$companyId/payroll/preparation")
+                . ($month ? '?month=' . $filters['month'] : ''),
+        ]);
     }
 
     public function proposal(int $companyId, int $draft, int $calculation)
@@ -99,6 +106,7 @@ final class PayrollFinalRunController extends PayrollOrganizationController
             $proposal['form']['source_hash'] = $builder->fingerprint($snapshot);
         }
         return $this->finalPage(compact('org', 'permissions', 'proposal') + [
+            'processStage' => 'approval',
             'payrollMenuMonth' => substr($period, 0, 7),
             'runNavigation' => PayrollRunNavigation::forDraft($companyId, $draft, $period, 'final', [
                 'calculation' => site_url($path),
@@ -155,13 +163,14 @@ final class PayrollFinalRunController extends PayrollOrganizationController
         );
         if ($run['state'] === 'locked' && array_intersect([PayrollBankFiles::EXPORT, PayrollFinalRuns::APPROVE], $permissions) !== []
             && (new PayrollBankLayoutModel())->ready()) {
-            $entry['deliveryActions'][] = [
+            $entry['secondaryActions'][] = [
                 'label' => 'Bank upload file', 'href' => site_url("organization/$companyId/payroll/final/$id/bank-file"), 'icon' => 'file',
             ];
         }
         $back = ['label' => 'All runs', 'href' => $entry['back'], 'icon' => 'list', 'quiet' => true];
         $secondary = $entry['primary'] === null ? $entry['secondaryActions'] : [$back, ...$entry['secondaryActions']];
         return $this->finalPage(compact('org', 'permissions', 'entry') + [
+            'processStage' => $run['state'] === 'locked' ? 'payment' : 'approval',
             'secondaryRecordActions' => $secondary, 'payrollMenuMonth' => substr($run['month_start'], 0, 7),
         ],
             $entry['title'], 'final_payroll_detail', $entry['primary'] ?? $back);
@@ -179,7 +188,12 @@ final class PayrollFinalRunController extends PayrollOrganizationController
             (new PayrollFinalRuns(db_connect()))->change(
                 $scope, $id, (int) auth()->id(), $this->input('action'), $this->request->getPost(), new DateTimeImmutable(),
             );
-            return redirect()->to($back)->with('admin_notice', 'Final payroll action recorded.');
+            $notice = match ($this->input('action')) {
+                'settle' => 'Payment reconciliation recorded for this payroll run.',
+                'publish' => 'Payslips published. Employees can now view their own payslips.',
+                default => 'Final payroll action recorded.',
+            };
+            return redirect()->to($back)->with('admin_notice', $notice);
         } catch (DomainException $error) {
             return redirect()->to($back)->with('admin_error', $error->getMessage());
         } catch (DatabaseException $error) {

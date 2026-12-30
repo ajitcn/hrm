@@ -36,6 +36,7 @@ $routes->get('organization/(:num)/attendance/register', '\App\Modules\Attendance
 $routes->get('organization/(:num)/attendance/register/export', '\App\Modules\Attendance\Controllers\AttendanceRegisterController::export/$1', ['filter' => 'session']);
 $routes->get('organization/(:num)/attendance/verification', '\App\Modules\Attendance\Controllers\AttendanceEmployeeMonthController::index/$1', ['filter' => 'session']);
 $routes->get('organization/(:num)/attendance/verification/export', '\App\Modules\Attendance\Controllers\AttendanceEmployeeMonthController::export/$1', ['filter' => 'session']);
+$routes->post('organization/(:num)/attendance/propose-times', '\App\Modules\Attendance\Controllers\AttendanceResolutionController::submit/$1', ['filter' => 'session']);
 $routes->post('organization/(:num)/attendance/month-end', '\App\Modules\Attendance\Controllers\AttendanceMonthController::save/$1', ['filter' => 'session']);
 $routes->get('my-overtime', '\App\Modules\Attendance\Controllers\OvertimeController::index', ['filter' => 'session']);
 $routes->post('my-overtime', '\App\Modules\Attendance\Controllers\OvertimeController::submit', ['filter' => 'session']);

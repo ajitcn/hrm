@@ -8,6 +8,13 @@ use DateTimeZone;
 
 final class PayrollFinalPresenter
 {
+    public const FILTERS = PayrollFinalRuns::STATES + [
+        'unreconciled' => 'Payment not recorded',
+        'reconciled' => 'Payment reconciled',
+        'unpublished' => 'Payslips unpublished',
+        'published' => 'Payslips published',
+    ];
+
     private const AMOUNTS = [
         'gross' => 'Gross earnings', 'reimbursements' => 'Reimbursements', 'deductions' => 'Other deductions',
         'statutory' => 'Employee statutory deductions', 'employer' => 'Employer contributions', 'net' => 'Net pay',
@@ -21,7 +28,7 @@ final class PayrollFinalPresenter
     {
     }
 
-    public function register(array $records, array $filters): array
+    public function register(array $records, array $filters, array $counts): array
     {
         $rows = [];
         foreach (array_slice($records, 0, 25) as $record) {
@@ -31,26 +38,69 @@ final class PayrollFinalPresenter
                 $actions[] = $this->comparisonAction($runPath);
             }
             $rows[] = [
-                'name' => $this->month($record['month_start']) . ' · Run #' . $record['id'],
+                'name' => $this->month($record['month_start']),
+                'nameHref' => site_url($runPath),
+                'subtitle' => 'Run #' . $record['id'] . ' · Prepared ' . display_date(substr($record['prepared_at'], 0, 10)),
                 'cells' => [
-                    $this->runStatus($record['state']), display_date($record['prepared_at']),
-                    ['badge' => $record['published_at'] === null ? 'Unpublished' : 'Published',
-                        'tone' => $record['published_at'] === null ? 'neutral' : 'success'],
-                    $record['settled_at'] === null ? '' : ['badge' => 'Reconciled', 'tone' => 'success'],
+                    $this->runStatus($record['state']),
+                    $this->deliveryStatus($record, 'settle'),
+                    $this->deliveryStatus($record, 'publish'),
                 ],
                 'actions' => $actions,
             ];
         }
+        $period = $filters['month'] === '' ? [] : ['month' => $filters['month']];
+        $shortcuts = [];
+        foreach (['' => 'info', 'pending' => 'warning', 'locked' => 'success',
+            'unreconciled' => 'danger', 'unpublished' => 'warning'] as $key => $tone) {
+            $query = $period + ($key === '' ? [] : ['state' => $key]);
+            $shortcuts[] = [
+                'label' => self::FILTERS[$key] ?? 'All runs',
+                'count' => $counts[$key], 'current' => $filters['state'] === $key,
+                'tone' => ! $counts[$key] && $key !== '' ? 'neutral' : $tone,
+                'href' => site_url($this->path()) . ($query ? '?' . http_build_query($query) : ''),
+            ];
+        }
+        $chips = [];
+        foreach (['month' => $filters['month'] ? display_month($filters['month']) : '',
+            'state' => self::FILTERS[$filters['state']] ?? ''] as $key => $label) {
+            if ($label !== '') {
+                $query = array_filter(array_diff_key($filters, ['page' => true, $key => true]));
+                $chips[] = ['label' => $label, 'href' => site_url($this->path()) . ($query ? '?' . http_build_query($query) : '')];
+            }
+        }
         return [
-            'path' => $this->path(), 'filter' => $filters, 'states' => PayrollFinalRuns::STATES,
-            'statusTabs' => PayrollQueueTabs::forStates($this->path(), PayrollFinalRuns::STATES, $filters['state'], ['month' => $filters['month']]),
-            'activeCount' => (int) ($filters['state'] !== '') + (int) ($filters['month'] !== ''),
+            'path' => $this->path(), 'filter' => $filters, 'states' => self::FILTERS,
+            'shortcuts' => $shortcuts, 'chips' => $chips, 'activeCount' => count($chips),
             'pager' => ['page' => $filters['page'], 'more' => count($records) > 25, 'filters' => array_diff_key($filters, ['page' => true])],
             'collection' => [
-                'key' => 'final-payroll-runs', 'heading' => 'Payroll runs', 'nameColumn' => 'Period',
-                'columns' => ['Status', 'Prepared at (UTC)', 'Payslips', 'Payment'], 'meta' => count($rows) . ' on this page',
-                'empty' => 'No payroll runs match these filters.', 'rows' => $rows,
+                'key' => 'final-payroll-runs', 'heading' => $period ? 'Payroll runs · ' . display_month($filters['month']) : 'Payroll runs',
+                'nameColumn' => 'Payroll month', 'columns' => ['Run status', 'Payment', 'Payslips'],
+                'cellViews' => [
+                    1 => 'App\Modules\Payroll\Views\final_delivery_status',
+                    2 => 'App\Modules\Payroll\Views\final_delivery_status',
+                ],
+                'meta' => count($rows) . ' on this page',
+                'empty' => $chips ? 'No matching runs. Clear a filter to see other months or statuses.'
+                    : 'No payroll runs yet. Use Process Payroll to prepare and submit a run.',
+                'rows' => $rows,
             ],
+        ];
+    }
+
+    private function deliveryStatus(array $run, string $action): array
+    {
+        if ($run['state'] !== 'locked') {
+            return ['badge' => $run['state'] === 'pending' ? 'Awaiting approval' : 'Not applicable', 'tone' => 'neutral'];
+        }
+        $payment = $action === 'settle';
+        $done = $payment ? $run['settled_at'] !== null : $run['published_at'] !== null;
+        $date = $payment ? $run['paid_on'] : $run['published_at'];
+        return [
+            'badge' => $payment ? ($done ? 'Reconciled' : 'Not recorded') : ($done ? 'Published' : 'Unpublished'),
+            'tone' => $done ? 'success' : ($payment ? 'warning' : 'info'),
+            'date' => $done && $date ? display_date(substr($date, 0, 10)) : '',
+            'href' => site_url($this->path() . '/' . $run['id']) . '#delivery-' . $action,
         ];
     }
 
@@ -97,7 +147,7 @@ final class PayrollFinalPresenter
         foreach ($actions as $action) {
             $editors[] = [
                 'action' => $action, 'label' => self::ACTIONS[$action], 'href' => '#payroll-' . $action,
-                'icon' => 'audit', 'editor' => true, 'id' => 'payroll-' . $action,
+                'icon' => $action === 'publish' ? 'file' : 'audit', 'editor' => true, 'id' => 'payroll-' . $action,
             ];
         }
         $offset = ($page - 1) * 25;
@@ -107,26 +157,39 @@ final class PayrollFinalPresenter
         if (PayrollMonthlyComparison::available($run)) {
             $secondary[] = $this->comparisonAction($path);
         }
-        $deliveryActions = [];
+        $delivery = [];
         if ($locked) {
             if ($canExport) {
-                $deliveryActions[] = ['label' => 'Export payroll register', 'href' => site_url("$path/register"), 'icon' => 'file', 'quiet' => true];
+                $secondary[] = ['label' => 'Export payroll register', 'href' => site_url("$path/register"), 'icon' => 'file'];
             }
-            foreach (array_slice($editors, 1) as $editor) {
-                if (in_array($editor['action'], ['publish', 'settle'], true)) {
-                    $deliveryActions[] = $editor + ['quiet' => true];
-                }
+            $permitted = array_column($editors, null, 'action');
+            foreach (['settle' => 'Payment', 'publish' => 'Employee payslips'] as $key => $title) {
+                $status = $this->deliveryStatus($run, $key);
+                $note = match (true) {
+                    $key === 'publish' && $run['published_at'] !== null => 'Employees can view their own payslips.',
+                    $key === 'publish' && ! isset($permitted[$key]) => 'An authorized publisher must release these payslips.',
+                    $key === 'publish' => 'Release payslips to every employee in this run.',
+                    $run['settled_at'] !== null => 'Reference · ' . $run['payment_reference'],
+                    $snapshot['totals']['net'] <= 0 => 'No positive net payment to record.',
+                    ! isset($permitted[$key]) => 'An authorized payroll user must record the payment.',
+                    default => 'Record the payment after confirming it with your bank.',
+                };
+                $delivery[] = [
+                    'id' => 'delivery-' . $key, 'title' => $title, 'status' => $status, 'note' => $note,
+                    'action' => $permitted[$key] ?? null, 'icon' => $key === 'publish' ? 'file' : 'audit',
+                ];
             }
         }
-        $moreEditors = array_filter(array_slice($editors, 1), static fn (array $editor): bool =>
-            ! $locked || ! in_array($editor['action'], ['publish', 'settle'], true));
         return [
             'path' => $path, 'back' => site_url($this->path()) . '?' . http_build_query(['month' => substr($run['month_start'], 0, 7)]),
             'title' => $this->month($run['month_start']) . ' · Run #' . $id,
             'state' => $this->runStatus($run['state']),
+            'lockCount' => count($snapshot['people']), 'lockSelection' => $run['source_hash'] ?? '',
             'facts' => $this->facts($run, $snapshot), 'totals' => $this->totals($snapshot),
-            'editors' => $editors, 'primary' => $editors[0] ?? null,
-            'secondaryActions' => [...$secondary, ...$moreEditors], 'deliveryActions' => $deliveryActions,
+            'editors' => $editors, 'primary' => $locked ? null : ($editors[0] ?? null),
+            'secondaryActions' => $locked ? $secondary : [...$secondary, ...array_slice($editors, 1)],
+            'delivery' => $delivery,
+            'today' => (new DateTimeImmutable('now', new DateTimeZone($snapshot['timezone'])))->format('Y-m-d'),
             'costs' => $locked ? $this->branchCosts($snapshot) : null,
             'search' => $search, 'pager' => ['page' => $page, 'more' => count($rows) > $offset + 25, 'filters' => ['q' => $search]],
             'collection' => [
@@ -175,7 +238,8 @@ final class PayrollFinalPresenter
         return [
             'key' => 'final-payroll-branch-costs', 'heading' => 'Payroll cost by home branch', 'nameColumn' => 'Recorded branch',
             'columns' => ['Employees', 'Gross earnings', 'Reimbursements', 'Employer contributions', 'Net pay', 'Employer payroll cost'],
-            'rows' => $rows, 'readOnly' => true, 'empty' => 'This run has no branch costs.', 'meta' => count($rows) . ' branches',
+            'rows' => $rows, 'readOnly' => true, 'empty' => 'This run has no branch costs.',
+            'meta' => count($rows) === 1 ? '1 branch' : count($rows) . ' branches',
         ];
     }
 
@@ -195,7 +259,7 @@ final class PayrollFinalPresenter
         }
         if ($run['settled_at'] !== null) {
             $facts['Settlement recorded by'] = $this->actor($run['settled_by'], $run['settled_at'], $snapshot['timezone']);
-            $facts['Payment date'] = $run['paid_on'];
+            $facts['Payment date'] = display_date($run['paid_on']);
             $facts['Reconciliation reference'] = $run['payment_reference'];
             $facts['Settlement reason'] = $run['settle_reason'];
         } elseif ($run['state'] === 'locked') {

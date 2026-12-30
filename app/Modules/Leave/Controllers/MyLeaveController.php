@@ -38,7 +38,7 @@ final class MyLeaveController extends BaseController
             'types' => (new LeaveEligibility($db))->types($employee, $today),
             'balanceRows' => (new LeaveBalances($db))->overview($employee, $year),
             'ledger' => array_map($presenter->ledger(...), (new LeaveLedgerModel($db))->history($employee, $year)),
-            'leaveRequests' => array_map(fn (array $request): array => $presenter->selfServiceRequest($request, $today),
+            'leaveRequests' => array_map(fn (array $request): array => $presenter->selfServiceRequest($request, $today, $requestId !== null),
                 (new LeaveRequestModel($db))->own($employee, $requestId)),
             'focused' => $requestId !== null,
             'holidays' => (new LeaveHolidayModel($db))->forBranch($employee, (int) $employee['branch_id'], "$year-01-01", "$year-12-31"),

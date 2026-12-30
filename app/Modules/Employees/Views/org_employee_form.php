@@ -22,20 +22,9 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
     </nav>
     <section class="stack onboarding-panel" data-onboarding-step>
         <h3><?= esc(workspace_text('Personal Information')) ?></h3>
-        <?= view('App\Modules\Employees\Views\org_employee_personal', compact('profile', 'bloodGroups'), ['saveData' => false]) ?>
-        <?php if ($existing): ?>
-            <label>Work email
-                <input type="email" name="work_email" maxlength="254" value="<?= esc($employee['email'] ?? '', 'attr') ?>">
-            </label>
-        <?php else: ?>
-            <label><?= esc(workspace_text('Work email')) ?><input type="email" name="email" maxlength="254" value="<?= esc($employee['email'] ?? '', 'attr') ?>"<?= ! empty($pendingInvitation) ? ' readonly' : '' ?><?= $editingDraft || $available === [] ? ' required' : '' ?>></label>
-            <?php if (! $editingDraft && $available !== []): ?>
-                <label><?= esc(workspace_text('Link an existing user instead')) ?><select name="user_id">
-                    <option value=""><?= esc(workspace_text('Create employee details first')) ?></option>
-                    <?php foreach ($available as $id => $email): ?><option value="<?= esc($id, 'attr') ?>"><?= esc($email) ?></option><?php endforeach ?>
-                </select></label>
-            <?php endif ?>
-        <?php endif ?>
+        <?= view('App\Modules\Employees\Views\org_employee_personal', compact(
+            'profile', 'bloodGroups', 'employee', 'existing', 'editingDraft', 'pendingInvitation', 'available',
+        ), ['saveData' => false]) ?>
     </section>
 
     <section class="stack" data-onboarding-step>
@@ -44,25 +33,27 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
             <input type="hidden" name="branch_id" value="<?= (int) $employee['branch_id'] ?>">
             <p class="muted">The invitation fixes the branch and work email until it is cancelled, expires, or is accepted.</p>
         <?php endif ?>
-        <label><?= esc(workspace_text('Branch')) ?><select data-onboarding-branch-field<?= ! empty($pendingInvitation) ? ' disabled' : ' name="branch_id" required' ?>>
-            <option value=""><?= esc(workspace_text('Choose a branch')) ?></option>
-            <?php foreach ($branches as $branch): if ($branch['archived_at']) continue; ?>
-                <option value="<?= esc($branch['id'], 'attr') ?>"<?= (int) ($employee['branch_id'] ?? 0) === (int) $branch['id'] ? ' selected' : '' ?>><?= esc($branch['name']) ?></option>
-            <?php endforeach ?>
-        </select></label>
-        <label><?= esc(workspace_text('Employee number')) ?>
-            <input name="employee_number" maxlength="40" placeholder="<?= esc(workspace_text('Assigned automatically'), 'attr') ?>" value="<?= esc($employee['employee_number'] ?? '', 'attr') ?>">
-        </label>
-        <?php if (($employeeNumberPrefix ?? '') !== ''): ?>
-            <p class="muted field-help">New numbers use the prefix <?= esc($employeeNumberPrefix) ?>.</p>
-        <?php endif ?>
-        <?php foreach (['department', 'designation'] as $kind): ?>
-            <label><?= esc(workspace_text(ucfirst($kind))) ?><select name="<?= esc($kind, 'attr') ?>_id"><option value=""><?= esc(workspace_text('None')) ?></option>
-                <?php foreach ($catalog as $item): if ($item['kind'] !== $kind) continue; ?>
-                    <option value="<?= esc($item['id'], 'attr') ?>"<?= (int) ($employee[$kind . '_id'] ?? 0) === (int) $item['id'] ? ' selected' : '' ?>><?= esc($item['name']) ?></option>
+        <div class="field-pair">
+            <label><?= esc(workspace_text('Branch')) ?><select data-onboarding-branch-field<?= ! empty($pendingInvitation) ? ' disabled' : ' name="branch_id" required' ?>>
+                <option value=""><?= esc(workspace_text('Choose a branch')) ?></option>
+                <?php foreach ($branches as $branch): if ($branch['archived_at']) continue; ?>
+                    <option value="<?= esc($branch['id'], 'attr') ?>"<?= (int) ($employee['branch_id'] ?? 0) === (int) $branch['id'] ? ' selected' : '' ?>><?= esc($branch['name']) ?></option>
                 <?php endforeach ?>
             </select></label>
-        <?php endforeach ?>
+            <label><?= esc(workspace_text('Employee number')) ?>
+                <input name="employee_number" maxlength="40" placeholder="<?= esc(workspace_text('Assigned automatically'), 'attr') ?>" value="<?= esc($employee['employee_number'] ?? '', 'attr') ?>">
+                <?php if ($creating && ($employeeNumberPrefix ?? '') !== ''): ?>
+                    <small class="muted">Automatic prefix · <?= esc($employeeNumberPrefix) ?></small>
+                <?php endif ?>
+            </label>
+            <?php foreach (['department', 'designation'] as $kind): ?>
+                <label><?= esc(workspace_text(ucfirst($kind))) ?><select name="<?= esc($kind, 'attr') ?>_id"><option value=""><?= esc(workspace_text('None')) ?></option>
+                    <?php foreach ($catalog as $item): if ($item['kind'] !== $kind) continue; ?>
+                        <option value="<?= esc($item['id'], 'attr') ?>"<?= (int) ($employee[$kind . '_id'] ?? 0) === (int) $item['id'] ? ' selected' : '' ?>><?= esc($item['name']) ?></option>
+                    <?php endforeach ?>
+                </select></label>
+            <?php endforeach ?>
+        </div>
         <div class="field-pair">
             <label><?= esc(workspace_text('Start date')) ?><input type="text" data-date-picker="date" name="start_date" value="<?= esc($profile['start_date'] ?? '', 'attr') ?>"<?= ! empty($probationTermsLocked) ? ' readonly' : '' ?>></label>
             <?= view('App\Modules\Employees\Views\org_employee_choice', [
@@ -70,31 +61,30 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
                 'choices' => $employmentTypeOptions,
             ], ['saveData' => false]) ?>
         </div>
-        <label><?= esc(workspace_text('Contracted hours per week')) ?>
-            <select name="contracted_hours_option">
-                <?php if ($employee === []): ?>
-                    <option value="default"><?= esc(workspace_text('Use organization default')) ?><?= $defaultContractedHours === '' ? '' : ' · ' . esc($defaultContractedHours) . ' hours' ?></option>
-                <?php else: ?>
-                    <option value="keep"><?= esc(workspace_text('Keep current')) ?><?= ($profile['contracted_hours'] ?? '') === '' ? ' · Not recorded' : ' · ' . esc($profile['contracted_hours']) . ' hours' ?></option>
+        <div class="field-pair">
+            <label><?= esc(workspace_text('Contracted hours per week')) ?>
+                <select name="contracted_hours_option">
+                    <?php if ($employee === []): ?>
+                        <option value="default"><?= esc(workspace_text('Use organization default')) ?><?= $defaultContractedHours === '' ? '' : ' · ' . esc($defaultContractedHours) . ' hours' ?></option>
+                    <?php else: ?>
+                        <option value="keep"><?= esc(workspace_text('Keep current')) ?><?= ($profile['contracted_hours'] ?? '') === '' ? ' · Not recorded' : ' · ' . esc($profile['contracted_hours']) . ' hours' ?></option>
+                    <?php endif ?>
+                    <option value="none"><?= esc(workspace_text('Not recorded')) ?></option>
+                    <?php foreach ($contractedHoursOptions as $hours): ?>
+                        <option value="<?= esc($hours, 'attr') ?>"><?= esc($hours) ?> hours</option>
+                    <?php endforeach ?>
+                </select>
+            </label>
+            <label><?= esc(workspace_text('Reporting manager')) ?> (optional)<select name="manager_id">
+                <?php if ($currentManagerLabel !== null): ?>
+                    <option value="keep" selected><?= esc($currentManagerLabel) ?> (current)</option>
                 <?php endif ?>
-                <option value="none"><?= esc(workspace_text('Not recorded')) ?></option>
-                <?php foreach ($contractedHoursOptions as $hours): ?>
-                    <option value="<?= esc($hours, 'attr') ?>"><?= esc($hours) ?> hours</option>
+                <?php if ($canClearManager): ?><option value=""><?= esc(workspace_text('Unassigned')) ?></option><?php endif ?>
+                <?php foreach ($managerOptions as $id => $name): ?>
+                    <option value="<?= (int) $id ?>"><?= esc($name) ?></option>
                 <?php endforeach ?>
-            </select>
-        </label>
-        <?php if ($employee === []): ?>
-            <p class="muted field-help">Set in Configuration → Settings → General settings.</p>
-        <?php endif ?>
-        <label><?= esc(workspace_text('Reporting manager')) ?><select name="manager_id">
-            <?php if ($currentManagerLabel !== null): ?>
-                <option value="keep" selected><?= esc($currentManagerLabel) ?> (current)</option>
-            <?php endif ?>
-            <?php if ($canClearManager): ?><option value=""><?= esc(workspace_text('Unassigned')) ?></option><?php endif ?>
-            <?php foreach ($managerOptions as $id => $name): ?>
-                <option value="<?= (int) $id ?>"><?= esc($name) ?></option>
-            <?php endforeach ?>
-        </select></label>
+            </select></label>
+        </div>
         <?php if (! empty($probationTermsLocked)): ?>
             <input type="hidden" name="probation_unit" value="<?= esc($profile['probation_unit'] ?? '', 'attr') ?>">
         <?php endif ?>
@@ -110,19 +100,19 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
             ? 'The joining date and original probation terms are recorded in the review history. Use Probation review for further decisions.'
             : 'Probation starts on the employment start date.' ?></p>
         <?php if (! $existing && $canEnterSalary): ?>
-            <fieldset class="stack onboarding-address">
-                <legend><?= esc(workspace_text('Salary details')) ?></legend>
-                <div class="field-pair">
-                    <label><?= esc(workspace_text('Monthly salary')) ?> (<?= esc($salaryCurrency) ?>)
-                        <input type="text" name="monthly_salary" inputmode="decimal" maxlength="11"
-                            pattern="[0-9]{1,8}(\.[0-9]{1,2})?"
-                            value="<?= esc($startingSalary['amount'] ?? '', 'attr') ?>">
-                    </label>
-                    <label><?= esc(workspace_text('Salary effective month')) ?><input type="text" data-date-picker="month" name="salary_month"
-                        value="<?= esc($startingSalary['month'] ?? '', 'attr') ?>"></label>
+            <details class="employee-form-group">
+                <summary>Salary details
+                    <small><?= ! empty($startingSalary)
+                        ? 'Edit starting pay and deductions'
+                        : ($salaryCurrency === 'INR' ? 'Pay, EPF, ESI and deductions' : 'Starting monthly pay') ?></small>
+                </summary>
+                <div class="stack">
+                    <?= view('App\Modules\Employees\Views\starting_salary_fields', [
+                        'salaryCurrency' => $salaryCurrency, 'startingSetup' => $startingSetup ?? null,
+                        'startingSalary' => $startingSalary ?? [], 'required' => false,
+                    ], ['saveData' => false]) ?>
                 </div>
-                <p class="muted field-help">Enter both fields to save a starting salary. You can also enter salary details later.</p>
-            </fieldset>
+            </details>
         <?php endif ?>
         <?php if ($existing): ?>
             <input type="hidden" name="active" value="<?= (int) $employee['active'] ?>">
@@ -133,14 +123,16 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
 
     <section class="stack" data-onboarding-step="attendance">
         <h3><?= esc(workspace_text('Attendance & Leaves')) ?></h3>
-        <p class="muted field-help">Choose assignments from Organization masters. New employees can use the defaults for their selected branch and start date.</p>
+        <p class="muted field-help"><?= $creating ? 'Defaults follow the branch and start date. Choose a different option to override one.' : 'Review the employee’s assignments before saving.' ?></p>
         <div class="field-pair">
             <?php foreach (\App\Modules\Employees\Services\EmployeeOnboardingProfile::ASSIGNMENTS as $kind => $label): ?>
+                <?php if ($existing && $kind === 'weekly_off' && ! isset($weeklyOffEdit)) continue ?>
                 <label><?= esc(workspace_text($label)) ?><select name="<?= esc($kind, 'attr') ?>_id">
                     <?php if ($employee === []): ?><option value="default"><?= esc(workspace_text('Use configured default')) ?></option><?php endif ?>
                     <option value=""><?= esc(workspace_text('Unassigned')) ?></option>
                     <?php foreach ($catalog as $item): ?>
-                        <?php $selected = (int) ($employee[$kind . '_id'] ?? 0) === (int) $item['id']; ?>
+                        <?php $selected = ($kind === 'weekly_off' && isset($weeklyOffEdit)
+                            ? $weeklyOffEdit['selected'] : (int) ($employee[$kind . '_id'] ?? 0)) === (int) $item['id']; ?>
                         <?php if ($item['kind'] !== $kind || (! $item['assignable'] && ! $selected)) continue; ?>
                         <option value="<?= (int) $item['id'] ?>"<?= $selected ? ' selected' : '' ?>>
                             <?= esc($item['name']) ?><?= in_array($kind, ['shift', 'weekly_off'], true) ? ' · ' . esc($item['details']) : '' ?>
@@ -150,10 +142,27 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
                 </select></label>
             <?php endforeach ?>
         </div>
+        <?php if (isset($weeklyOffEdit)): ?>
+            <input type="hidden" name="weekly_off_version" value="<?= esc($weeklyOffEdit['version'], 'attr') ?>">
+            <?php if ($weeklyOffEdit['scheduled'] !== ''): ?>
+                <small>Weekly off shows the planned schedule from <?= esc($weeklyOffEdit['scheduled']) ?>.</small>
+            <?php endif ?>
+            <fieldset class="stack" data-weekly-off-change data-original="<?= (int) $weeklyOffEdit['selected'] ?>">
+                <legend>Weekly off change</legend>
+                <div class="field-pair">
+                    <label>Effective from
+                        <input type="text" name="weekly_off_effective_date" data-date-picker="date"
+                            data-min="<?= esc($weeklyOffEdit['minimum'], 'attr') ?>" placeholder="DD-MM-YYYY">
+                    </label>
+                    <label>Reason (optional)<input name="weekly_off_reason" maxlength="200"></label>
+                </div>
+                <small>Choose <?= esc(display_date($weeklyOffEdit['minimum'])) ?> or later. Earlier days keep their original schedule.</small>
+            </fieldset>
+        <?php endif ?>
         <?php if ($openingLeaveFields !== []): ?>
             <fieldset class="stack">
                 <legend>Opening leave balances</legend>
-                <p class="muted field-help">Starting days are credited once for the joining year. Leave a value blank for no credit.</p>
+                <p class="muted field-help">These joining-year balances apply where the leave policy has no entitlement override. Policy grants replace these values. Monthly accruals and excluded types receive no opening credit.</p>
                 <div class="field-pair">
                     <?php foreach ($openingLeaveFields as $field): ?>
                         <label><?= esc($field['name']) ?> · Days
@@ -164,8 +173,10 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
                 </div>
             </fieldset>
         <?php endif ?>
-        <label><?= esc(workspace_text('Attendance setup notes')) ?><textarea name="attendance_notes" rows="3" maxlength="600"><?= esc($profile['attendance_notes'] ?? '') ?></textarea></label>
-        <label><?= esc(workspace_text('Leave setup notes')) ?><textarea name="leave_notes" rows="3" maxlength="600"><?= esc($profile['leave_notes'] ?? '') ?></textarea></label>
+        <div class="field-pair">
+            <label><?= esc(workspace_text('Attendance setup notes')) ?><textarea name="attendance_notes" rows="3" maxlength="600"><?= esc($profile['attendance_notes'] ?? '') ?></textarea></label>
+            <label><?= esc(workspace_text('Leave setup notes')) ?><textarea name="leave_notes" rows="3" maxlength="600"><?= esc($profile['leave_notes'] ?? '') ?></textarea></label>
+        </div>
     </section>
     <section class="stack" data-onboarding-step>
         <h3><?= esc(workspace_text('Tasks')) ?></h3>
@@ -189,6 +200,7 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
     </section>
 
     <div class="onboarding-actions">
+        <small class="muted" data-onboarding-progress aria-live="polite"></small>
         <button type="button" class="quiet" data-onboarding-back hidden><?= esc(workspace_text('Back')) ?></button>
         <button type="button" data-onboarding-next hidden><?= esc(workspace_text('Next')) ?></button>
         <button type="submit"><?= esc(workspace_text($creating ? 'Save employee' : 'Save changes')) ?></button>

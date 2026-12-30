@@ -97,11 +97,23 @@ The 16 December completion work adds signed-in workflow reminders, an 11:00 bran
 
 Organization Admins and company-wide HR can revoke and restore non-admin grants from Users & access. Access history records invitation, role and grant events for the selected organization. Branch permissions are evaluated per action, so an unrelated role in another branch cannot extend the HR grant. Company-wide configuration and access management, shared master edits, company payroll runs and platform management retain their scope and approval boundaries. Private record reveals still require an audited reason.
 
+## Statutory policy and reconciliation approval
+
+Organization-wide HR and Organization Admin with review rights may select Approved while creating a manual one-time payroll input for a different employee. The service records creation, submission and approval together, including an approval reason. Imported inputs and linked run adjustments retain their source workflow. A pending input sent for separate review still needs an independent reviewer.
+
+Organization-wide HR and Organization Admin with preparation and review access may approve their own statutory policy proposals and India statutory reconciliations for other employees. The decision remains explicit and records the actor, reason, timestamp and self-approval audit flag. This exception does not grant branch staff company-wide rights, authorize editing personal pay, unlock prior payroll or release funds. Templates are editable reference data. The payroll owner must verify coverage and the current rules before live use.
+
 ## HR self-review of attendance corrections
 
 The organization dashboard and Approvals inbox share one Attendance correction count. Include pending corrections from the signed-in employee in the same organization once, even if another reviewer is required. In that case show View request with the employee's own self-service link. Visibility in this list alone never grants decision rights.
 
 The client approved an additional self-review exception for active employees with an active HR grant. They can approve or reject corrections submitted through their own attendance self-service. A branch HR grant must cover both the request's recorded branch and the employee's current branch. Company-wide HR covers both within the same organization. Other grants cannot extend HR self-review scope. The decision requires a reason and is flagged as self-review in the attendance audit. Legacy Offboarding checkout requests still require a different reviewer.
+
+## Assigned leave policies
+
+An effective policy uses active Leave Setup types. Its explicit eligibility, probation, request limits and floating quota take precedence over inherited leave defaults. General ineligibility blocks probation access too. Requests retain the submission-date rule and floating holidays use the event date. Existing requests and approved leave are preserved. The most recent effective leave assignment wins, with a dated schedule taking priority on the same day.
+
+For a tracked type, an explicit annual allowance replaces the onboarding default, monthly accrual starts after a complete month, and exclusion blocks new credits. Existing opening, monthly or annual credits prevent a second annual grant in that year. Changes to an already funded allowance require a reviewed adjustment. A midyear assignment with no such credit grants the full configured annual amount. Scheduled carry and expiry retain the year-close protections and cannot retroactively activate for a midyear change. No statutory or example allowances are seeded. Existing policies without configured rules continue to inherit their previous behavior.
 
 ## Minimum working hours
 
@@ -112,3 +124,19 @@ Report shortfall and excess separately against each finalized eligible day's tar
 Work defaults store an optional effective-dated pair of minimum durations in minutes. Existing settings stay disabled until enabled. Branches inherit the pair together or set their own pair or disable it. The suggested 04:00 and 08:00 cutoffs are configurable. Compare completed work against inclusive cutoffs after shift end, or after local day end for punches without a known shift. Sum intervals after approved corrections and recorded breaks, excluding gaps. Pending corrections and open or invalid sessions cannot cause a short-hours deduction.
 
 For eligible workdays, Present, Half-day and Absent correspond to zero, one and two unpaid absence half-units before payroll review. On approved half-day leave, meeting the Half-day minimum satisfies the remaining work requirement. Otherwise only the uncovered half is absent. Payroll determines whether the leave itself is unpaid. Full leave, holidays and weekly offs are exempt. Preserve outside-employment dates, independent worksheet approval and locked snapshots.
+
+### Employee work and sign-in email
+
+An active Organization Admin grant in the employee’s tenant and company permits a direct email change through Edit employee, including for branch HR and organization-wide HR. An HR grant on the target account does not require owner action. A login shared across organizations or carrying an administrator role retains its owner-only protection.
+
+The owner can change their own global Shield login under **Account → Change email** after confirming their existing password. This operation never accepts a target user ID. The existing employee editor restrictions remain in effect. The transaction verifies the new identity mapping, unchanged password hash and removal of the previous login before committing. The audit excludes both addresses and credentials.
+
+## Employment without a login
+
+HR with full employee administration in the branch can complete the HR record before sending an invitation. This is an explicit activation because it counts against active seats, posts opening leave and transfers the starting salary. Login remains optional. Only verified invitation acceptance can link the account through this flow. Never issue grants or create credentials on activation. Existing permission, branch, approval and payroll lock rules continue to apply.
+
+Linked employees use the Shield email identity for work contact and login. Employee editors with invitation access may change the address for an active employee within scope. Branch-only editors cannot modify broader access. Shared, Organization Admin and platform administrator identities are protected. Keep invitation acceptance history intact. An existing contact override can be explicitly selected in the editor. Never automatically transfer a login to a previously stored contact. A change retains the password and invalidates credential sessions and remember tokens.
+
+### Salary structure maintenance
+
+Users with both employee administration and payroll input rights for their own branch may add and correct their own active salary structure and maintain its deduction settings. Record the actor and flag personal salary changes. This separate decision grants no new approval, payment, loan or bank access. Existing protected months and review restrictions remain in force.

@@ -169,7 +169,10 @@ abstract class OrganizationController extends BaseController
         $key = $data['navigationKey'] ?? $section;
         $navigation = new OrganizationNavigation();
         $access = AdminAccess::organizationAccess((int) auth()->id(), $org);
-        $navigationData = $navigation->forOrganization((int) $org['id'], $access['permissions'], $key, (int) $org['tenant_id'], $access['company']);
+        $navigationData = $navigation->forOrganization(
+            (int) $org['id'], $access['permissions'], $key, (int) $org['tenant_id'], $access['company'],
+            $data['payrollMenuMonth'] ?? null,
+        );
         $workspaceGroup = $navigationData['workspaceGroup'];
         $settingsNavigation = (new SettingsNavigationPresenter())->prepare($navigationData['configuration'], $key);
         $hasEmployeeRecord = (new EmployeeModel())->activeForAccount((int) auth()->id()) !== null;

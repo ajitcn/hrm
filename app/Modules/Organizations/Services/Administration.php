@@ -5,6 +5,7 @@ namespace App\Modules\Organizations\Services;
 use App\Modules\Access\Models\OrganizationGrantModel;
 use App\Modules\Access\Services\AdminAccess;
 use App\Modules\Attendance\Services\AttendanceDates;
+use App\Modules\Communications\Services\SmtpDelivery;
 use App\Modules\Employees\Models\EmployeeDocumentModel;
 use App\Modules\Employees\Models\EmployeeHistoryModel;
 use App\Modules\Employees\Models\EmployeeModel;
@@ -13,6 +14,7 @@ use App\Modules\Employees\Models\EmployeeOnboardingModel;
 use App\Modules\Employees\Models\EmployeeScheduleModel;
 
 use App\Modules\Employees\Services\EmployeeNumber;
+use App\Modules\Employees\Services\EmployeeContacts;
 use App\Modules\Employees\Services\EmployeeOnboardingProfile;
 use App\Modules\Employees\Services\EmployeeOnboardingSalary;
 use App\Modules\Leave\Services\OpeningLeave;
@@ -27,7 +29,7 @@ use Throwable;
 
 final class Administration
 {
-    public function __construct(private BaseConnection $db)
+    public function __construct(private BaseConnection $db, private ?SmtpDelivery $smtp = null)
     {
     }
 
@@ -154,6 +156,31 @@ final class Administration
         });
     }
 
+    public function inviteWithDelivery(
+        int $actor,
+        int $companyId,
+        ?int $branchId,
+        string $role,
+        string $email,
+        ?int $onboardingId = null
+    ): array {
+        // Commit the invitation before contacting the relay. A failed send must not create a second code.
+        $code = $this->invite($actor, $companyId, $branchId, $role, $email, $onboardingId);
+        try {
+            $status = ($this->smtp ?? new SmtpDelivery($this->db))->invitation($email, $code);
+        } catch (Throwable) {
+            $status = 'failed';
+        }
+        if ($status === 'accepted') {
+            return ['message' => 'Invitation created. The mail server accepted the email.'];
+        }
+        return [
+            'message' => $status === 'manual' ? 'Invitation created. Share the code privately.'
+                : 'Invitation created, but email delivery was not confirmed. Share the code privately.',
+            'invite_code' => $code,
+        ];
+    }
+
     public function invite(int $actor, int $companyId, ?int $branchId, string $role, string $email, ?int $onboardingId = null): string
     {
         $customId = preg_match('/^custom_([1-9][0-9]*)$/D', $role, $matches) ? (int) $matches[1] : null;
@@ -170,7 +197,7 @@ final class Administration
             $scope = $this->scope($companyId, $branchId);
             $draft = null;
             if ($onboardingId !== null) {
-                $draft = (new EmployeeOnboardingModel($this->db))->lockPending($scope, $onboardingId);
+                $draft = (new EmployeeOnboardingModel($this->db))->lockInvitable($scope, $onboardingId);
                 if ((int) $draft['branch_id'] !== $branchId || $draft['email'] !== $email) {
                     throw new DomainException('Save employee details before sending an invitation.');
                 }
@@ -201,7 +228,7 @@ final class Administration
             $inviteId = (int) $this->db->insertID();
             if ($draft !== null) {
                 $this->db->table('hr_employee_onboarding')->where($scope + [
-                    'id' => $onboardingId, 'employee_id' => null, 'invite_id' => $draft['invite_id'], 'email' => $email,
+                    'id' => $onboardingId, 'employee_id' => $draft['employee_id'], 'invite_id' => $draft['invite_id'], 'email' => $email,
                 ])->update(['invite_id' => $inviteId]);
                 if ($this->db->affectedRows() !== 1) {
                     throw new DomainException('The employee invitation changed. Refresh and try again.');
@@ -224,7 +251,9 @@ final class Administration
 
         $this->write(function () use ($invite, $pending, $signedIn, $password): void {
             $companyScope = ['tenant_id' => $invite['tenant_id'], 'company_id' => $invite['company_id']];
-            if ($invite['onboarding_id'] !== null) {
+            if ($invite['onboarding_id'] !== null && $this->db->table('hr_employee_onboarding')->where($companyScope + [
+                'id' => $invite['onboarding_id'], 'employee_id' => null,
+            ])->countAllResults()) {
                 (new \App\Modules\Platform\Services\TenantEntitlements($this->db))->requireSeat((int) $companyScope['tenant_id']);
             }
             // An exit can revoke the invitation while acceptance waits for this company lock.
@@ -265,32 +294,61 @@ final class Administration
                 $this->db->table('hr_access_grants')->where('id', $grant['id'])->update(['granted_at' => self::grantTimestamp(), 'revoked_at' => null]);
             }
             if ($invite['onboarding_id'] !== null) {
-                $this->completeEmployeeOnboarding($scope, $invite, $userId);
+                $draft = (new EmployeeOnboardingModel($this->db))->lockInvitable($scope, (int) $invite['onboarding_id']);
+                if ((int) $draft['invite_id'] !== (int) $invite['id'] || $draft['email'] !== $invite['email']
+                    || (int) $draft['branch_id'] !== (int) $scope['branch_id']
+                    || $this->db->table('hr_employees')->where('user_id', $userId)->countAllResults()) {
+                    throw new DomainException('This invitation cannot be linked to an employee. Contact your Organization Admin.');
+                }
+                if ($draft['employee_id'] === null) {
+                    $this->completeEmployeeOnboarding($scope, $draft, $userId, $userId);
+                } else {
+                    // HR has already transferred every record. Only attach the verified login.
+                    $this->db->table('hr_employees')->where($scope + [
+                        'id' => $draft['employee_id'], 'active' => 1, 'user_id' => null,
+                    ])->update(['user_id' => $userId]);
+                    if ($this->db->affectedRows() !== 1) {
+                        throw new DomainException('The employee is no longer available for account setup.');
+                    }
+                    $this->record($userId, 'employee.login_linked', (int) $draft['employee_id'], $scope, null, ['user_id' => $userId]);
+                }
             }
             $this->record($userId, 'invite.accepted', (int) $invite['id'], $scope, null, ['role' => $invite['role']]);
         });
     }
 
-    private function completeEmployeeOnboarding(array $scope, array $invite, int $userId): void
+    public function completeWithoutLogin(int $actor, array $scope, int $draftId): int
     {
-        $condition = $scope + ['id' => $invite['onboarding_id'], 'invite_id' => $invite['id'], 'employee_id' => null];
-        $draftId = (int) $invite['onboarding_id'];
-        $draft = (new EmployeeOnboardingModel($this->db))->lockPending($scope, $draftId);
-        if ((int) $draft['branch_id'] !== (int) $scope['branch_id'] || (int) $draft['invite_id'] !== (int) $invite['id']
-            || $draft['email'] !== $invite['email'] || $this->db->table('hr_employees')->where('user_id', $userId)->countAllResults()) {
-            throw new DomainException('This invitation cannot be linked to an employee. Contact your Organization Admin.');
-        }
+        return $this->write(function () use ($actor, $scope, $draftId): int {
+            (new \App\Modules\Platform\Services\TenantEntitlements($this->db))->requireSeat((int) $scope['tenant_id']);
+            $organizations = new OrganizationReadModel($this->db);
+            $organizations->lock($scope);
+            $company = $organizations->activeCompany((int) $scope['company_id'], (int) $scope['tenant_id'])
+                ?? throw new DomainException('Select an active organization.');
+            $draft = (new EmployeeOnboardingModel($this->db))->lockPending($scope, $draftId);
+            $branch = (int) $draft['branch_id'];
+            $permissions = AdminAccess::permissionsForBranch(AdminAccess::organizationAccess($actor, $company), $branch);
+            if (! in_array('employees', $permissions, true)) {
+                throw new DomainException('Employee administration is required in this branch.');
+            }
+            return $this->completeEmployeeOnboarding($this->scope((int) $company['id'], $branch), $draft, null, $actor);
+        });
+    }
+
+    private function completeEmployeeOnboarding(array $scope, array $draft, ?int $userId, int $actor): int
+    {
+        $draftId = (int) $draft['id'];
+        $condition = $scope + ['id' => $draftId, 'invite_id' => $draft['invite_id'], 'employee_id' => null];
+        (new EmployeeContacts($this->db, $scope, draftId: $draftId))
+            ->reserve($draft['email'], EmployeeContacts::phone($draft));
+        // A manager may have left since the invitation was sent. Never link an unavailable manager.
+        $managerId = (new EmployeeModel($this->db))->activeManagerId($scope, (int) ($draft['manager_id'] ?? 0));
         $values = $scope + [
             'user_id' => $userId, 'name' => $draft['name'], 'active' => 1,
             'department_id' => $draft['department_id'], 'designation_id' => $draft['designation_id'],
             'onboarding_profile' => $draft['onboarding_profile'],
-            'manager_id' => $draft['manager_id'],
+            'manager_id' => $managerId,
         ];
-        if ($draft['manager_id'] !== null && ! $this->db->table('hr_employees')->where([
-            'id' => $draft['manager_id'], 'tenant_id' => $scope['tenant_id'], 'company_id' => $scope['company_id'], 'active' => 1,
-        ])->countAllResults()) {
-            throw new DomainException('Ask your Organization Admin to update the reporting manager before accepting the invitation.');
-        }
         foreach (EmployeeOnboardingProfile::ASSIGNMENTS as $kind => $label) {
             $column = $kind . '_id';
             $values[$column] = $draft[$column];
@@ -312,28 +370,32 @@ final class Administration
         $employeeId = (int) $this->db->insertID();
         $branch = $this->row('hr_branches', (int) $scope['branch_id']);
         $today = new \DateTimeImmutable('now', new \DateTimeZone($branch['timezone']));
+        $schedules = (new EmployeeScheduleModel($this->db))->transferFromOnboarding($scope, $draftId, $employeeId);
         (new OpeningLeave($this->db))->post($this, $values + ['id' => $employeeId],
             OpeningLeave::decode($draft['opening_leave_snapshot']), $today->format('Y-m-d'));
         (new \App\Modules\Employees\Models\EmployeeHistoryModel($this->db))
-            ->assignmentChanges($values + ['id' => $employeeId], null, $userId, $today->format('Y-m-d'));
+            ->assignmentChanges($values + ['id' => $employeeId], null, $actor, $today->format('Y-m-d'));
         $this->db->table('hr_employee_onboarding')->where($condition)->update(['employee_id' => $employeeId]);
         if ($this->db->affectedRows() !== 1) {
             throw new DomainException('This onboarding has already been completed.');
         }
-        (new EmployeeOnboardingSalary($this->db))->transfer($this, $userId, $scope, $draftId, $employeeId);
+        (new EmployeeOnboardingSalary($this->db))->transfer($this, $actor, $scope, $draftId, $employeeId);
         (new EmployeeNumberModel($this->db))->transfer($scope, $draftId, $employeeId);
-        (new EmployeeNumber($this->db))->save($this, $userId, $scope, $employeeId, false, '');
+        (new EmployeeNumber($this->db))->save($this, $actor, $scope, $employeeId, false, '');
         (new \App\Modules\Employees\Models\EmployeeSensitiveRecordModel($this->db))->transfer($scope, $draftId, $employeeId);
         (new \App\Modules\Employees\Models\EmployeeWorkBranchModel($this->db))->transfer($scope, $draftId, $employeeId);
         $documents = (new EmployeeDocumentModel($this->db))->transferFromOnboarding($scope, $draftId, $employeeId);
-        $schedules = (new EmployeeScheduleModel($this->db))->transferFromOnboarding($scope, $draftId, $employeeId);
         if ($documents > 0 || $schedules > 0) {
-            $this->record($userId, 'employee_onboarding.setup_transferred', $draftId, $scope, null, [
+            $this->record($actor, 'employee_onboarding.setup_transferred', $draftId, $scope, null, [
                 'employee_id' => $employeeId, 'documents' => $documents, 'schedules' => $schedules,
             ]);
         }
         unset($values['onboarding_profile']);
-        $this->record($userId, 'employee.created', $employeeId, $scope, null, $values);
+        if ($managerId === null && ! empty($draft['manager_id'])) {
+            $values['manager_assignment_skipped'] = 'Manager unavailable at onboarding';
+        }
+        $this->record($actor, 'employee.created', $employeeId, $scope, null, $values);
+        return $employeeId;
     }
 
     public function revoke(int $actor, string $table, int $id, array $scope = [], ?string $reason = null, ?string $revokedAt = null): bool

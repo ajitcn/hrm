@@ -73,8 +73,8 @@ function pickerTemplate() {
     return dialog;
 }
 
-export function initializeDatePickers(signal) {
-    const fields = [...document.querySelectorAll('input[data-date-picker]')].filter((input) =>
+export function initializeDatePickers(signal, root = document) {
+    const fields = [...root.querySelectorAll('input[data-date-picker]')].filter((input) =>
         // A field always keeps its editable text control as the fallback.
         Object.hasOwn(formats, input.dataset.datePicker) && input.closest('label'),
     );

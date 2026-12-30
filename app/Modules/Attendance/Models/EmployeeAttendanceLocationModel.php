@@ -45,8 +45,8 @@ final class EmployeeAttendanceLocationModel extends OrganizationScopedModel
             ->whereIn("$locations.id", $latest)
             ->where([
                 "$locations.enabled" => 1, "$locations.expires_at >" => $now, "$locations.expires_at <=" => $deadline,
-                'e.active' => 1, 'e.user_id !=' => $actor, 'b.archived_at' => null,
-            ]);
+                'e.active' => 1, 'b.archived_at' => null,
+            ])->groupStart()->where('e.user_id !=', $actor)->orWhere('e.user_id', null)->groupEnd();
         if ($branchIds !== null) {
             $query->whereIn('e.branch_id', $branchIds);
         }

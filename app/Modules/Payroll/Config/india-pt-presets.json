@@ -1,0 +1,138 @@
+{
+  "Andhra Pradesh": {
+    "from": "2013-03",
+    "source_reference": "https://saiindia.gov.in/uploads/ae_state_accounts/Annual-Review-Report-2023-24-0673f0c5a975553-62062027.pdf#page=89",
+    "bands": [
+      {
+        "to": "15000",
+        "charge": "0"
+      },
+      {
+        "to": "20000",
+        "charge": "150"
+      },
+      {
+        "to": null,
+        "charge": "200"
+      }
+    ]
+  },
+  "Assam": {
+    "from": "2025-05",
+    "source_reference": "https://tax.assam.gov.in/AssamTimsInfo/GST/FORMATS/No.%20139%20169350-124%20Dated%2001-04-25.pdf#page=1",
+    "bands": [
+      { "to": "15000", "charge": "0" },
+      { "to": "24999.99", "charge": "180" },
+      { "to": null, "charge": "208" }
+    ]
+  },
+  "Gujarat": {
+    "from": "2022-04",
+    "source_reference": "https://commercialtax.gujarat.gov.in/vatwebsite/download/schedule/Rate_of_Profession_Tax.pdf#page=1",
+    "bands": [
+      {
+        "to": "12000",
+        "charge": "0"
+      },
+      {
+        "to": null,
+        "charge": "200"
+      }
+    ]
+  },
+  "Karnataka": {
+    "from": "2025-04",
+    "source_reference": "https://gst.kar.nic.in/Documents/General/ptnotificationact29323.pdf#page=2",
+    "bands": [
+      {
+        "to": "24999.99",
+        "charge": "0"
+      },
+      {
+        "to": null,
+        "charge": "200",
+        "months": {
+          "2": "300"
+        }
+      }
+    ]
+  },
+  "Maharashtra": {
+    "from": "2023-04",
+    "source_reference": "https://www.mahagst.gov.in/public/uploads/mvatservices/1760346808Maharashtra%20Profession%20Tax%20Act%201975.pdf#page=29",
+    "bands": [
+      {
+        "to": "7500",
+        "charge": "0"
+      },
+      {
+        "to": "10000",
+        "charge": "175"
+      },
+      {
+        "to": null,
+        "charge": "200",
+        "months": {
+          "2": "300"
+        }
+      }
+    ],
+    "women_bands": [
+      {
+        "to": "25000",
+        "charge": "0"
+      },
+      {
+        "to": null,
+        "charge": "200",
+        "months": {
+          "2": "300"
+        }
+      }
+    ]
+  },
+  "Telangana": {
+    "from": "2014-06",
+    "source_reference": "https://ptax.tgct.gov.in/tgportal/AllActs/APPT/APPTSchedule.aspx",
+    "bands": [
+      {
+        "to": "15000",
+        "charge": "0"
+      },
+      {
+        "to": "20000",
+        "charge": "150"
+      },
+      {
+        "to": null,
+        "charge": "200"
+      }
+    ]
+  },
+  "West Bengal": {
+    "from": "2016-08",
+    "source_reference": "https://comtax.wb.gov.in/Ptax-Schedule-New_%28w.e.f._1-4-2014%29.pdf#page=1",
+    "bands": [
+      {
+        "to": "10000",
+        "charge": "0"
+      },
+      {
+        "to": "15000",
+        "charge": "110"
+      },
+      {
+        "to": "25000",
+        "charge": "130"
+      },
+      {
+        "to": "40000",
+        "charge": "150"
+      },
+      {
+        "to": null,
+        "charge": "200"
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 <section class="card record-panel">
     <?php ob_start(); ?>
-        <?= view('components/record_action', ['recordAction' => ['label' => 'Back to loans', 'href' => site_url($back), 'quiet' => true]], ['saveData' => false]) ?>
+        <?= view('components/record_action', ['recordAction' => ['label' => 'Back to loans', 'href' => $backUrl, 'quiet' => true]], ['saveData' => false]) ?>
     <?= view('components/record_toolbar', ['toolbar' => ['heading' => 'Agreement terms', 'controls' => ob_get_clean()]], ['saveData' => false]) ?>
     <dl class="configuration-facts">
         <?php foreach ($facts as $label => $value): ?><div><dt><?= esc($label) ?></dt><dd><?= esc($value) ?></dd></div><?php endforeach ?>

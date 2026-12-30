@@ -40,7 +40,8 @@ final class CorrectionReviewController extends OrganizationController
         foreach (array_slice($queue, 0, 50) as $row) {
             $employee = ['user_id' => $row['user_id'], 'branch_id' => $row['current_branch'], 'active' => $row['employee_active']];
             $manager = $row['manager_user_id'] === null ? null : (int) $row['manager_user_id'];
-            if ($review->canReviewCorrection($employee, $row, $manager)) {
+            if ($review->canReviewCorrection($employee, $row, $manager)
+                || ((int) ($row['staff_submitted_by'] ?? 0) === $actor && $review->canReview($employee, (int) $row['branch_id'], $manager))) {
                 $requests[] = $presenter->request($row);
             }
         }

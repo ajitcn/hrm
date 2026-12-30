@@ -3,6 +3,7 @@
 namespace App\Modules\Employees\Controllers;
 
 use App\Modules\Access\Services\AdminAccess;
+use App\Modules\Employees\Models\EmployeeDirectoryModel;
 use App\Modules\Employees\Services\EmployeeDirectoryPresenter;
 use App\Modules\Employees\Services\EmployeeManagement;
 use App\Modules\Organizations\Services\Administration;
@@ -21,6 +22,7 @@ final class EmployeesController extends EmployeeRecordController
         $data = $this->directoryData($org, $scope, $permissions, $branches) + [
             'section' => 'employees',
         ];
+        $data['creationEvents'] = (new EmployeeDirectoryModel())->creationEvents($scope, $data['employees'], $data['onboarding']);
         $data += (new EmployeeDirectoryPresenter())->prepare(
             $data,
             'organization/' . $id . '/employees',

@@ -6,6 +6,8 @@ use CodeIgniter\Router\RouteCollection;
 $routes->get('login', '\App\Modules\Access\Controllers\SignIn::loginView', ['as' => 'login']);
 $routes->post('login', '\App\Modules\Access\Controllers\SignIn::loginAction');
 $routes->post('logout', '\App\Modules\Access\Controllers\SignIn::logoutAction', ['filter' => 'session']);
+$routes->get('account/email', '\App\Modules\Access\Controllers\EmailController::index', ['filter' => 'session']);
+$routes->post('account/email', '\App\Modules\Access\Controllers\EmailController::update', ['filter' => 'session']);
 $routes->get('account/password', '\App\Modules\Access\Controllers\PasswordController::index', ['filter' => 'session']);
 $routes->post('account/password', '\App\Modules\Access\Controllers\PasswordController::update', ['filter' => 'session']);
 $routes->get('invitation', '\App\Modules\Access\Controllers\InvitationController::invitation');

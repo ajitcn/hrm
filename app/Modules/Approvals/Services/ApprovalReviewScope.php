@@ -46,6 +46,7 @@ final class ApprovalReviewScope
                         if (! $attendance->canReviewCorrection($employee, $request, null)) {
                             $sources[$kind]['trackingIds'][] = (int) $request['id'];
                             $sources[$kind]['blocked'][(int) $request['id']] = match (true) {
+                                isset($request['staff_submitted_by']) => 'A staff correction requires another reviewer.',
                                 $request['offboarding_submitted_by'] !== null => 'Offboarding requires a different reviewer.',
                                 $sources[$kind]['selfCorrectionBranches'] === [] => 'Your account needs an active HR role to review its own corrections.',
                                 default => 'Your HR role must cover both the work date branch and your current branch.',

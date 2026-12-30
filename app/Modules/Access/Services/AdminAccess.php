@@ -131,6 +131,11 @@ final class AdminAccess
         return array_intersect(['users', 'employee_invite'], $permissions) !== [];
     }
 
+    public static function hasCompanyHrAuthority(int $userId, array $scope): bool
+    {
+        return (new OrganizationGrantModel(db_connect()))->hasCompanyHrAuthority($userId, $scope);
+    }
+
     private static function companyPermissions(int $userId, array $org): array
     {
         $db = db_connect();

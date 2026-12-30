@@ -36,19 +36,22 @@ final class LeavePresenter
         ];
     }
 
-    public function selfServiceRequest(array $request, string $today): array
+    public function selfServiceRequest(array $request, string $today, bool $focused = false): array
     {
         $item = $this->request($request, $today);
         $reviewNotes = array_filter([
-            'Leave review' => $item['review_reason'],
-            'Cancellation review' => $item['cancel_review_reason'],
-        ], static fn (?string $note): bool => $note !== null);
+            'Your reason' => $item['reason'] ?? null,
+            'First approval' => $item['first_review_reason'] ?? null,
+            'Leave review' => $item['review_reason'] ?? null,
+            'Your cancellation or withdrawal reason' => $item['cancel_reason'] ?? null,
+            'Cancellation review' => $item['cancel_review_reason'] ?? null,
+        ], static fn (?string $note): bool => trim($note ?? '') !== '');
         $reviewId = 'leave-review-' . (int) $item['id'];
         $cancelId = 'cancel-leave-' . (int) $item['id'];
         $cancelLabel = $item['status'] === 'pending' ? 'Withdraw request' : 'Request cancellation';
         $actions = [];
-        if ($reviewNotes !== []) {
-            $actions[] = ['label' => 'View HR note', 'href' => '#' . $reviewId, 'editor' => true, 'quiet' => true, 'compact' => true];
+        if (! $focused && $reviewNotes !== []) {
+            $actions[] = ['label' => 'View comments', 'href' => '#' . $reviewId, 'editor' => true, 'quiet' => true, 'compact' => true];
         }
         if ($item['canCancel']) {
             $actions[] = ['label' => $cancelLabel, 'href' => '#' . $cancelId, 'editor' => true, 'quiet' => true, 'compact' => true];

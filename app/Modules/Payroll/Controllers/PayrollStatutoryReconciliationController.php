@@ -9,6 +9,7 @@ use App\Modules\Payroll\Services\PayrollStatutoryAmounts;
 use App\Modules\Payroll\Services\PayrollRunNavigation;
 use App\Modules\Payroll\Services\PayrollStatutoryPolicies;
 use App\Modules\Payroll\Services\PayrollStatutoryReconciliation;
+use App\Modules\Payroll\Services\PayrollSubmission;
 use App\Modules\Payroll\Services\PayrollStatutoryReconciliationPresenter;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use DateTimeImmutable;
@@ -90,6 +91,7 @@ final class PayrollStatutoryReconciliationController extends PayrollOrganization
             : $service->actions($history[0] ?? null, $actor, $permissions, $block === null && $amounts->ready($schemes));
         $presenter = new PayrollStatutoryReconciliationPresenter($this->calculationPath($companyId, $draftId, $calculationId));
         $entry = $presenter->employee($employee, $row, $schemes, $history, $actions, new DateTimeZone($context['calculation']['timezone']), $block);
+        $entry['canApproveNow'] = PayrollSubmission::allowed($scope, $actor, $permissions, PayrollStatutoryReconciliation::REVIEW);
         $calculationUrl = site_url($this->calculationPath($companyId, $draftId, $calculationId));
         $period = $context['calculation']['month'];
         return $this->page(compact('org', 'permissions', 'entry') + [

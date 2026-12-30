@@ -292,8 +292,8 @@ $bdPolicy = $statutoryService->propose($attendanceScope, $reviewer, [
         'examples' => [['month' => $bdPeriod, 'inputs' => $bdTaxInputs, 'employee' => '400.00', 'employer' => '0.00']],
     ], JSON_THROW_ON_ERROR),
 ]);
-$expectInputFailure(fn () => $statutoryService->decide($attendanceScope, $reviewer, $bdPolicy, 'approved', 'Self approval attempt.'),
-    'Bangladesh tax policy requires an independent reviewer');
+$expectInputFailure(fn () => $statutoryService->decide($attendanceScope, $payrollAuthor, $bdPolicy, 'approved', 'Unauthorized approval attempt.'),
+    'Bangladesh tax policy requires organization statutory review access');
 $statutoryService->decide($attendanceScope, $reconActor, $bdPolicy, 'approved', 'Checked synthetic calculation evidence.');
 $bdCurrent = $attendanceDrafts->preview($attendanceScope, $bdCompany, $bdMonth);
 $bdCurrentDraft = $attendanceDrafts->capture(
@@ -319,7 +319,8 @@ check($bdFinal['totals']['statutory'] === 40000 && $bdFinal['totals']['net'] ===
     'A reviewed Bangladesh policy produces exact BDT figures from independently calculated fixture amounts');
 $bdRun = $finalRuns->submit($attendanceScope, $bdCurrentDraft, $bdCurrentCalculation, $reviewer, bin2hex(random_bytes(16)),
     $snapshots->fingerprint($bdFinal), 'Synthetic Bangladesh final run.', $bdNow);
-$finalRuns->change($attendanceScope, $bdRun, $reconActor, 'locked', ['reason' => 'Verified BDT final sources.'], $bdNow);
+$finalRuns->change($attendanceScope, $bdRun, $reconActor, 'locked', ['reason' => 'Verified BDT final sources.',
+    'lock_selection' => $snapshots->fingerprint($bdFinal)], $bdNow);
 $expectInputFailure(fn () => $bdService->change($attendanceScope, $bdCurrentDraft, $bdCurrentCalculation, $subject, $reconActor, [
     'entry_id' => $bdCurrentEntry['id'], 'decision' => 'voided', 'reason' => 'Trying to change locked payroll.',
 ], $bdNow), 'A locked Bangladesh run preserves its underlying approval');

@@ -11,6 +11,7 @@ final class OrganizationNavigation
 {
     private const WORK_SCHEDULING = 'Work & scheduling';
     private const HR_SERVICES = 'HR services';
+    private const PAYROLL = 'Payroll & Salary';
 
     private const OVERVIEW_GROUPS = [
         'People and operations' => [
@@ -83,11 +84,12 @@ final class OrganizationNavigation
             ['overtime', 'Overtime', 'clock', 'attendance/overtime', ['attendance']],
             ['work-from-home', 'Work from home', 'home', 'attendance/wfh', ['attendance']],
         ]],
-        ['Payroll', 'deduction', [
-            ['payroll-preparation', 'Payroll preparation', 'deduction', 'payroll/preparation', ['employees', 'payroll_inputs']],
-            ['payroll-final', 'Final payroll', 'audit', 'payroll/final', ['employees', 'payroll_inputs', 'attendance', 'leave']],
-            ['payroll-inputs', 'One-time payroll inputs', 'file', 'payroll/inputs', ['employees', 'payroll_inputs']],
-            ['salary-loans', 'Salary loans', 'deduction', 'payroll/loans', ['employees', 'payroll_inputs']],
+        [self::PAYROLL, 'deduction', [
+            ['payroll-dashboard', 'Payroll Dashboard', 'grid', 'payroll/dashboard', ['employees', 'payroll_inputs']],
+            ['payroll-salaries', 'Employee Salaries', 'people', 'payroll/salaries', ['employees', 'payroll_inputs']],
+            ['payroll-preparation', 'Process Payroll', 'calendar', 'payroll/preparation', ['employees', 'payroll_inputs']],
+            ['payroll-final', 'Payslips & Payments', 'audit', 'payroll/final', ['employees', 'payroll_inputs', 'attendance', 'leave']],
+            ['payroll-settings', 'Payroll Settings', 'settings', 'payroll/settings', ['employees', 'payroll_inputs']],
         ]],
         [self::WORK_SCHEDULING, 'grid', [
             ['planner', 'Work planner', 'grid', 'planner'],
@@ -124,7 +126,6 @@ final class OrganizationNavigation
         ['Settings', 'settings', [
             '' => [
                 ['settings', 'General settings', 'settings', 'settings'],
-                ['payroll-statutory', 'Statutory payroll', 'deduction', 'payroll/statutory', ['employees', 'payroll_inputs']],
             ],
             'Work' => [
                 ['work-defaults', 'Work defaults', 'settings', 'settings/defaults/work', ['settings']],
@@ -143,7 +144,14 @@ final class OrganizationNavigation
         ]],
     ];
 
-    public function forOrganization(int $id, array $permissions, string $current, ?int $tenant = null, ?array $companyPermissions = null): array
+    public function forOrganization(
+        int $id,
+        array $permissions,
+        string $current,
+        ?int $tenant = null,
+        ?array $companyPermissions = null,
+        ?string $payrollMonth = null,
+    ): array
     {
         $permissions = $this->planPermissions($permissions, $tenant);
         $companyPermissions = $this->planPermissions($companyPermissions ?? $permissions, $tenant);
@@ -153,22 +161,28 @@ final class OrganizationNavigation
         $peopleGroups = [];
         $workspaceGroup = [];
         foreach (self::PEOPLE_GROUPS as [$label, $icon, $items]) {
-            $links = $this->links($items, $base, $label === 'Payroll' ? $companyPermissions : $permissions, $current);
+            $links = $this->links($items, $base, $label === self::PAYROLL ? $companyPermissions : $permissions, $current);
             if ($links === []) {
                 continue;
             }
             $active = array_search(true, array_column($links, 'current'), true);
             if ($active !== false) {
+                if ($label === self::PAYROLL && $payrollMonth !== null) {
+                    foreach ($links as $index => $link) {
+                        $links[$index]['url'] .= '?' . http_build_query(['month' => $payrollMonth]);
+                    }
+                }
                 $title = $links[$active]['label'];
                 $workspaceClass = match ($label) {
                     'Attendance & leave' => 'attendance-leave-workspace',
                     self::WORK_SCHEDULING => 'work-scheduling-workspace',
                     self::HR_SERVICES => 'hr-services-workspace',
+                    self::PAYROLL => 'payroll-workspace',
                     default => null,
                 };
                 if ($workspaceClass !== null) {
                     $workspaceGroup = [
-                        'label' => $label, 'class' => $workspaceClass,
+                        'label' => $label === self::PAYROLL ? 'Payroll pages' : $label, 'class' => $workspaceClass,
                         'tabs' => count($links) < 2 ? [] : array_map(static fn (array $link): array => [
                             'label' => $link['label'], 'href' => $link['url'], 'current' => $link['current'], 'icon' => $link['icon'],
                         ], $links),
@@ -185,9 +199,6 @@ final class OrganizationNavigation
             $sections = [];
             $open = $current === 'masters' && $label === 'Organization';
             foreach ($categories as $category => $items) {
-                if (! in_array('payroll_inputs', $companyPermissions, true)) {
-                    $items = array_filter($items, static fn (array $item): bool => $item[0] !== 'payroll-statutory');
-                }
                 $links = $this->links($items, $base, $permissions, $configurationCurrent);
                 if ($links === []) {
                     continue;

@@ -2,6 +2,19 @@
 
 The application includes the Super Admin workspace and employee self-service sign-in, Tap In/Tap Out, work summaries and recent sessions.
 
+## Monthly payroll
+
+In **Payroll Settings**, select a month to see the organization defaults in effect. Authorized India payroll users can open **Edit PF, ESI & PT defaults** to set coverage for new salary structures, monthly amounts or rates, and employer contributions. If a newer version is scheduled, the editor opens that version. Check the effective month and enter a reason before saving. Use **Salary structures** for employee exceptions and **Statutory policies** for branch PT slabs. Capture a fresh draft to include changes in payroll.
+
+Open **Payroll Dashboard** and choose the payroll month. Start with attendance or resume the saved run using the main action. **Process Payroll** groups the available steps into **Check inputs**, **Calculate pay** and **Review & pay**. Adjustments are optional. Use **Payroll Settings** for salary and tax defaults, working time, payment files and filing tools. Access depends on your organization permissions.
+
+1. **Salary Management** shows salary components effective for the chosen month. Use employee actions to add a structure, revise fixed pay or check history. Another authorized person must enter your own salary.
+2. **Process Payroll** keeps the monthly steps together. Select the month, check branch attendance and salaries, and enter optional adjustments. For an open month, **Save monthly draft** captures the current inputs only. For a completed month with no draft, choose **Prepare payroll** to capture the organization-wide inputs and open payable days together. A blocked worksheet rolls back this capture. Existing drafts can be resumed. Attendance, assigned weekly offs, holidays and configured hours determine payable days automatically. Select paid or unpaid only when that treatment applies to all approved leave in the run. The default leaves pay treatment for individual review. The worksheet opens on **Exceptions**. A different authorized reviewer can use **Approve all eligible** across all pages after inspecting the batch. Self-review, changed calculations and manually adjusted lines are excluded. Older open worksheets can use **Calculate remaining** without replacing previous entries. Submitting or reviewing a line advances to the next eligible record unless you uncheck the option. **Lock attendance & calculate** opens a preview. Save it to continue to statutory review where supported, then submit for separate approval. A branch filter only changes the records displayed. It never limits a payroll run.
+3. **Loans & Deductions** links loan schedules, employee plans, advances and one-time recoveries. Approved scheduled deductions are already included in payroll. Do not enter them again as manual adjustments.
+4. **Payroll History** contains submitted and locked runs. Open a locked run to check payment reconciliation and payslip publication. These are separate authorized actions.
+
+The employee pay summary uses saved figures. Before submission it shows the balance before statutory deductions. A submitted run shows proposed net pay until separately approved. The guide reports recorded progress and the existing services still check current sources, approvals and permissions on every change. Statutory policies remain under Settings.
+
 ## Local development
 
 Use Composer and PHP with the MySQLi extension for XAMPP local development. The Composer manifest pins CI4 4.7.7 and Shield 1.4.1. From the repository root:
@@ -60,6 +73,8 @@ Sign in with that email and password to open the platform dashboard. Create the 
 
 Share the one-time code and the `/invitation` page address privately. The code expires after 48 hours. Users with existing accounts sign in first and then redeem the code. In **My organizations**, an Organization Admin adds branches and invites HR and branch managers from **Users & access**. For a new employee, save the name, work email and branch under **Employees**, then create the invitation from the saved details. Acceptance links the account and activates the employee record. The workspace also includes departments, designations, the default time zone and custom roles for branch, employee, master and settings permissions. Platform Super Admin appoints Organization Admins separately for each organization. Existing HR and branch manager grants retain their scoped access. Archiving a branch or organization suspends access to the affected workspace and attendance while retaining records.
 
+To email invitations automatically, open **Super Admin → Delivery settings → Configure SMTP** after migrating. Save the sender, send a test to yourself and then enable invitations. [SMTP setup and announcement delivery](docs/10-operations-delivery.md#outgoing-email)
+
 Production login uses Shield's email verification step for all accounts. Verification codes expire after five minutes and can be used once. Configure an HTTPS base URL and working SMTP sender before production sign-in. Local development uses password sign-in. Run `php tests/admin-smoke.php` with SQLite3 enabled to verify the administration workflow in memory. This test is separate from the MySQL development database.
 
 ## Project documentation
@@ -70,6 +85,8 @@ The Organization Admin **Employees** page is the UI standard for record screens.
 
 Run `php spark migrate --all` to add branch location details. In **Configuration → Branches → Branch directory**, enter an optional office address and Google Maps link when adding or editing a branch. List and Cards show the address and can open either the shared map link or a Google Maps search for the address. In **Attendance location**, **Use branch map link** loads the pin into the editor when the link identifies a precise point. Confirm the location and radius before saving attendance settings. Keep the additive columns when rolling back the application.
 
+Employee directory List and Cards show the newest records first, using the original creation or import date. Activation and later edits keep that order. Records without a creation event appear last, ordered by descending record ID.
+
 Employee cards use a full-height portrait beside the employee name, number, designation, and work email. A default portrait appears until a photo is saved. Employees can upload or replace their own photo from **My profile → Update photo**. The card also shows the home branch, department, reporting manager, length of service, and account or employment status.
 
 Employee details show the portrait, status, and Edit action above the profile tabs. The action list sits to the left of the tabs on desktop. On phones, use **Employee actions** beside Edit to jump to the list below the profile.
@@ -79,6 +96,12 @@ List and Cards use the same status labels and colors. Active is green, ready to 
 In **Configuration → Branches → Holiday calendar**, use the month view to select a date and add a holiday or event for the company or one branch. Holidays feed leave and attendance. Events are informational and can be edited or archived by an administrator with leave management permission. Run `php spark migrate --all` to add calendar-event storage.
 
 Run `php spark migrate --all` before using the attendance and leave selectors. Under Configuration, use the dedicated master pages for Shifts, Weekly off patterns, Attendance policies and Leave policies. Assign them in step three of Add employee or Edit. Existing records start unassigned. These assignments identify the current setup. Automatic attendance classification and leave calculations are separate workflows. For rollback retain the additive columns and deploy the earlier code, or use a forward migration.
+
+On a pending employee record, open **Payroll → Add starting salary** or **Edit starting salary**. The same action is available under Compensation. It saves the amount and effective month without changing the employee profile or invitation.
+
+Run `php spark migrate` for the 29 December 2026 employment and login migration. **Complete setup without login** activates a full employee record, counts one active seat and transfers saved setup, including starting salary. No login, grant or invitation is created. HR can then use **Payroll → Salary structure and history** and the other authorized employee menus. **Create invitation** is optional. Acceptance links the verified account without duplicating the employee or salary. A pending invitation can also be accepted directly as before. Preserve nullable employee account IDs on rollback and use a forward migration.
+
+Employee emails and nonblank mobile numbers must be unique across all branches in an organization, including pending hires and inactive employees. Email comparison ignores case. Mobile comparison ignores formatting and recognizes local and international formats for India and Bangladesh. Emergency contacts may be shared. Existing records are not changed automatically.
 
 Under Employees, review the five onboarding steps and save the record before creating an invitation. View profile shows saved details during account setup and after activation. Enter one distinct task per line and tick completed items when editing. Renaming a task starts it as open. Attendance and leave notes record setup instructions. Policy assignment and balance calculations require separate workflows.
 
@@ -100,7 +123,11 @@ Use **Configuration → Settings → Leave defaults** to choose which regularly 
 
 Use **General settings → New employee leave balances** or **Leave types → Default opening days** to set optional starting days for active balance-tracked leave types. The **Attendance & Leaves** onboarding step shows these defaults. An employee administrator with organization-wide leave setup access can change them for one employee, including a pending invitation. The saved days are posted once to the joining year when the employee is linked, or to the branch’s current year if the joining date is blank. Existing employee balances and recurring accrual rules are managed separately. Apply migration `2026-12-16-000009` before using these fields.
 
-Under **General settings → Leave renewal and carry-forward**, open a leave type's rule to set an annual grant or monthly accrual. Use **Carry-forward** to turn year closing off, move unused days up to a cap, or expire unused days. Automatic posting and automatic year close are separate opt-ins. The existing `spark hrm:leave-run <company-id>` job runs both when enabled. An annual grant skips a year with an opening credit for the same leave type.
+Under **General settings → Leave renewal and carry-forward**, open a leave type's rule to set an annual grant or monthly accrual. Use **Carry-forward** to turn year closing off, move unused days up to a cap, or expire unused days. Automatic posting and automatic year close are separate opt-ins for these default rules.
+
+After migration `2026-12-28-000001`, use **Leave setup → Policy rules** to configure dated overrides for a leave policy master. Choose the policy and date, select **Show rules**, then **Edit policy rules**. Assign the policy on an employee record or dated work schedule. Work defaults select a policy for new starters. Policy descriptions remain explanatory text. To remove an override, choose the inherited option or clear the numeric limit and save a new revision.
+
+Run `php spark hrm:leave-run <company-id>` daily for future assignments, policy renewals, completed monthly credits and year close. Explicit policy grants and capped or expiry rules opt into this job. A new annual assignment grants the full allowance once if there is no existing opening, annual or monthly credit for that type and year. Use a reviewed balance adjustment for a previously credited year. Policy-specific monthly or disabled grants suppress the default onboarding credit. A policy does not rewrite approved leave or erase balances.
 
 In an employee’s **Offboarding & assets** page, assign company assets by tag and record returns. The asset list is available before notice, and outstanding assignments block clearance and exit. Run `php spark migrate --all` before opening the updated offboarding page.
 
@@ -112,7 +139,9 @@ Use **People → Employee records → Training & qualifications** to open the co
 
 The employee’s Training history includes shortcuts for overdue assignments, certificates expiring within 30 days and expired certificates. Completed assignments with a saved PDF offer a direct evidence download.
 
-Employees use **My confidential cases** to submit a concern, add a PDF, and track its status. New submissions appear under **People → Confidential cases → Shared queue** for HR in scope and users granted **Review confidential cases** through a custom role. Older cases keep the assignment workflow in **Assigned to me** and **Legacy case routing**. Run `php spark migrate --all` and configure the existing encryption key and private upload scanner before collecting real cases or evidence.
+Employees use **My confidential cases** to submit a concern, add a PDF, and track its status. **People → Confidential cases** opens **Shared queue** by default for HR in scope and users granted **Review confidential cases** through a custom role. **Assigned to me** and **Legacy case routing** appear only when the user has older cases in that queue. Search and status filters do not hide these tabs.
+
+Run `php spark migrate --all` and configure the existing encryption key and private upload scanner before collecting real cases or evidence.
 
 From an employee’s details page, open **Employment history** to see a timeline of assignments, promotions, schedules, probation and offboarding. Use **Record promotion** to change the designation effective today and save a reason. Payroll Inputs permission also exposes effective-dated salary changes and deduction drafts. Run `php spark migrate --all` to enable recording advance payments already made outside HRM, with the payment date, amount and reference. A void preserves the original payment record and its correction reason in history.
 
@@ -163,3 +192,17 @@ From **My attendance**, employees can link their recorded task updates at Tap Ou
 Client decisions of 9 December 2026 override conflicting original brief text: phase one covers the complete requested application as a responsive desktop/mobile web application, attendance uses Tap In and Tap Out without biometrics, access is permission-based, and India is the default country. See [payroll baseline](docs/07-india-payroll-baseline.md). The original brief is historical, not authoritative where it conflicts.
 
 Statutory applicability, rates, bank formats and production payroll require independent verification before real use.
+
+### Workforce planner
+
+Open **Work & scheduling → Planner**. Week and Month show expected on-site coverage for the current active workforce, grouped by current home branch and department. A gap is a scheduled shift or half shift lost to approved leave, approved remote work, scheduled field duty or recorded absence. Holidays and weekly offs are excluded. Shift assignments and roster overrides are evaluated by date. Field duties reserve their inclusive dates. This is an estimate against the roster, independent of payroll and minimum staffing targets. Days without shifts are neutral. Access to attendance and field duties is checked separately. Name and status filters apply to the employee list, while the agenda follows the selected date and branch.
+
+Run `php tests/planner-availability.php` for synthetic calendar and coverage checks.
+
+### Changing a linked employee email
+
+An Organization Admin can edit an active employee’s work and sign-in email directly, including an employee with branch or organization-wide HR access. The employee keeps their password and roles. No new invitation is needed.
+
+For shared or protected logins, the account owner signs in and opens **Account → Change email**. Confirm the new address twice and enter the current password. The change applies to the signed-in identity across all linked organizations. Other sessions require a fresh sign-in.
+
+In **Employees → Edit employee → Personal Information**, update **Work and sign-in email**. For an existing difference, select **Use the saved contact address** to use it for both. Save once and sign in with the new email and existing password. Only authorized editors can make this change. The credential session format now includes the login email, so sessions created before this update require a fresh sign-in.

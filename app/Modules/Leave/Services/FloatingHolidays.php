@@ -11,7 +11,6 @@ use App\Modules\Leave\Models\FloatingHolidayModel;
 use App\Modules\Leave\Models\FloatingHolidayPickModel;
 use App\Modules\Organizations\Models\OrganizationReadModel;
 use App\Modules\Organizations\Services\Administration;
-use App\Modules\Organizations\Services\PolicyDefaults;
 use App\Modules\Work\Services\WorkInput;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
@@ -127,7 +126,7 @@ final class FloatingHolidays
 
     public function quota(array $employee, string $date): int
     {
-        return (int) ((new PolicyDefaults($this->db))->onDate($employee, (int) $employee['branch_id'], 'leave', $date)['floating_holiday_limit'] ?? 0);
+        return (int) ((new AssignedLeavePolicy($this->db))->defaults($employee, $date)['floating_holiday_limit'] ?? 0);
     }
 
     private function today(string $timezone): string

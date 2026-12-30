@@ -16,6 +16,24 @@ final class PayrollAttendanceSheetModel extends OrganizationScopedModel
         return $this->inOrganization($scope)->where('draft_id', $draft)->get(1)->getRowArray();
     }
 
+    public function currentLock(array $scope, string $month): ?array
+    {
+        if (! $this->db->tableExists($this->table) || ! $this->db->tableExists('hr_payroll_attendance_events')) {
+            return null;
+        }
+        $sheet = $this->inOrganization($scope)->select('id, version, draft_id')
+            ->where(['month_start' => $month, 'active_slot' => 1])->get(1)->getRowArray();
+        if ($sheet === null) {
+            return null;
+        }
+        $event = $this->db->table('hr_payroll_attendance_events')->select('id')
+            ->where(['tenant_id' => $scope['tenant_id'], 'company_id' => $scope['company_id'],
+                'sheet_id' => $sheet['id'], 'version' => $sheet['version'], 'action' => 'locked'])
+            ->get(1)->getRowArray();
+
+        return $event === null ? null : ['event' => (int) $event['id'], 'draft' => (int) $sheet['draft_id']];
+    }
+
     public function lockedForMonth(array $scope, string $month): ?array
     {
         return $this->inOrganization($scope)->where(['month_start' => $month, 'active_slot' => 1])->get(1)->getRowArray();

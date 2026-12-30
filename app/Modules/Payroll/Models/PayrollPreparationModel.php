@@ -32,7 +32,16 @@ final class PayrollPreparationModel extends Model
         if ($branch !== null) {
             $this->byHomeBranch($query, 's', $branch);
         }
-        return array_column($query->get()->getResultArray(), null, 'employee_id');
+        $rows = array_column($query->get()->getResultArray(), null, 'employee_id');
+        $ids = array_filter(array_column($rows, 'profile_id'));
+        $changes = (new PayrollApplicabilityModel($this->db))->effective($scope, $ids, $month);
+        foreach ($rows as $employee => $row) {
+            $change = $changes[$employee][$row['profile_id']] ?? null;
+            if ($change !== null) {
+                $rows[$employee]['applicability'] = $change['applicability'];
+            }
+        }
+        return $rows;
     }
 
     public function onboardingSalaries(array $scope, ?int $branch, string $month): array
@@ -44,6 +53,9 @@ final class PayrollPreparationModel extends Model
                 's.tenant_id' => $scope['tenant_id'], 's.company_id' => $scope['company_id'],
                 's.effective_month <=' => $month, 'd.employee_id' => null,
             ]);
+        if ($this->db->fieldExists('starting_profile', 'hr_employee_onboarding_salary')) {
+            $query->select('s.starting_profile');
+        }
         if ($branch !== null) {
             $query->where('d.branch_id', $branch);
         }
@@ -69,7 +81,7 @@ final class PayrollPreparationModel extends Model
         return $query->get()->getResultArray();
     }
 
-    public function approvedDeductionPlans(array $scope, ?int $branch, string $month, string $nextMonthUtc): array
+    public function approvedDeductionPlans(array $scope, ?int $branch, string $month, string $nextMonthUtc, ?int $employeeId = null): array
     {
         if (! (new EmployeeDeductionPlanModel($this->db))->lifecycleAvailable()) {
             return [];
@@ -80,6 +92,9 @@ final class PayrollPreparationModel extends Model
             ->where(['r.first_month <=' => $month, 'r.final_month >=' => $month])
             // Closure is a history milestone. Cancellation stops installments from its payroll month onward.
             ->groupStart()->where('r.cancelled_at', null)->orWhere('r.cancelled_at >=', $nextMonthUtc)->groupEnd();
+        if ($employeeId !== null) {
+            $query->where('r.employee_id', $employeeId);
+        }
 
         if ($this->db->tableExists('hr_payroll_deduction_plan_inputs')) {
             // A legacy input owns this installment even if its reviewer later voided or withdrew it.

@@ -9,6 +9,7 @@ final class AttendanceCorrectionModel extends OrganizationScopedModel
 {
     protected $table = 'hr_attendance_corrections';
     protected $allowedFields = [
+        'staff_submitted_by',
         'tenant_id', 'company_id', 'employee_id', 'branch_id', 'work_date', 'request_key', 'created_at',
         'session_id', 'original_out_utc', 'timezone', 'in_utc', 'out_utc', 'reason', 'request_type', 'status',
         'pending_slot', 'approved_slot', 'reviewer_id', 'decided_at', 'decision_reason', 'offboarding_submitted_by',
@@ -36,7 +37,7 @@ final class AttendanceCorrectionModel extends OrganizationScopedModel
         ?int $requestId = null, string $search = '', string $requestType = '', ?array $selfCorrectionBranches = [],
         ?array $ownReviewIds = null,
     ): array {
-        $query = $this->reviewQueue($scope, $branches, $reviewBranches, $actor, $reviewed, $selfCorrectionBranches);
+        $query = $this->reviewQueue($scope, $branches, $reviewBranches, $actor, $reviewed, $selfCorrectionBranches, true);
         if ($ownReviewIds !== null) {
             $query->where('e.user_id', $actor)->whereIn('hr_attendance_corrections.id', $ownReviewIds ?: [0]);
         }
@@ -58,16 +59,22 @@ final class AttendanceCorrectionModel extends OrganizationScopedModel
 
     public function reviewQueue(
         array $scope, ?array $branches, ?array $reviewBranches, int $actor, bool $reviewed = false,
-        ?array $selfCorrectionBranches = [],
+        ?array $selfCorrectionBranches = [], bool $includeSubmitted = false,
     ): BaseBuilder {
         $query = $this->withinBranches($scope, $branches)
             ->join('hr_employees e', 'e.id = hr_attendance_corrections.employee_id AND e.tenant_id = hr_attendance_corrections.tenant_id AND e.company_id = hr_attendance_corrections.company_id')
             ->join('hr_employees m', 'm.id = e.manager_id AND m.tenant_id = e.tenant_id AND m.company_id = e.company_id AND m.active = 1', 'left')
             ->whereIn('hr_attendance_corrections.status', $reviewed ? ['approved', 'rejected', 'superseded'] : ['pending']);
+        // Staff can track their proposals in Corrections, but they are not tasks for their approvals inbox.
+        if (! $includeSubmitted) {
+            $query->groupStart()->where('hr_attendance_corrections.staff_submitted_by', null)
+                ->orWhere('hr_attendance_corrections.staff_submitted_by !=', $actor)->groupEnd();
+        }
         $query->groupStart()->where('e.user_id !=', $actor);
         if ($selfCorrectionBranches !== []) {
             $query->orGroupStart()
-                ->where(['e.user_id' => $actor, 'e.active' => 1, 'hr_attendance_corrections.offboarding_submitted_by' => null]);
+                ->where(['e.user_id' => $actor, 'e.active' => 1, 'hr_attendance_corrections.offboarding_submitted_by' => null,
+                    'hr_attendance_corrections.staff_submitted_by' => null]);
             if ($selfCorrectionBranches !== null) {
                 $query->whereIn('hr_attendance_corrections.branch_id', $selfCorrectionBranches)
                     ->whereIn('e.branch_id', $selfCorrectionBranches);
@@ -94,7 +101,7 @@ final class AttendanceCorrectionModel extends OrganizationScopedModel
         // Ownership allows tracking a request even if it needs a different reviewer.
         return $this->employee($employee)
             ->where('status', 'pending')
-            ->select('id, branch_id, work_date, request_type, session_id, offboarding_submitted_by')
+            ->select('id, branch_id, work_date, request_type, session_id, offboarding_submitted_by, staff_submitted_by')
             ->orderBy('id', 'DESC')
             ->get()->getResultArray();
     }

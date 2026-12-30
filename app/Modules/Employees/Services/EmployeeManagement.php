@@ -3,6 +3,7 @@
 namespace App\Modules\Employees\Services;
 
 use App\Modules\Access\Services\AdminAccess;
+use App\Modules\Access\Models\PasswordIdentityModel;
 use App\Modules\Attendance\Services\AttendanceDates;
 use App\Modules\Employees\Models\EmployeeHistoryModel;
 use App\Modules\Employees\Models\EmployeeModel;
@@ -16,6 +17,7 @@ use App\Modules\Organizations\Services\EmploymentTypes;
 use App\Modules\Organizations\Services\PolicyDefaults;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
+use App\Modules\Payroll\Services\StartingPayroll;
 
 /** Coordinates employee changes after organization access has been resolved. */
 final class EmployeeManagement
@@ -58,6 +60,14 @@ final class EmployeeManagement
             if ($this->number('user_id') !== null || ($this->input['monthly_salary'] ?? '') !== '' || ($this->input['salary_month'] ?? '') !== '') {
                 throw new DomainException('Full Employee administration is required to link accounts or enter starting salary.');
             }
+        }
+        if ($this->input('action') === 'starting-salary') {
+            if (! in_array('payroll_inputs', $permissions, true)) {
+                throw new DomainException('You need permission to manage payroll inputs.');
+            }
+            $draft = $this->drafts->requirePending($scope, $this->number('draft_id'), $this->employeeBranches);
+            (new EmployeeOnboardingSalary($this->db))->updatePending($admin, $actor, $scope, $draft, $this->input);
+            return ['message' => 'Starting salary saved.'];
         }
         if (in_array($this->input('action'), ['salary-details', 'deduction-plan', 'cancel-deduction', 'approve-deduction', 'close-deduction'], true)) {
             if (! in_array('payroll_inputs', $permissions, true)) {
@@ -119,12 +129,20 @@ final class EmployeeManagement
             );
             return ['message' => 'Dated work assignment saved.'];
         }
-        if (in_array($this->input('action'), ['invite', 'cancel-invitation'], true)) {
+        if (in_array($this->input('action'), ['invite', 'cancel-invitation', 'invite-login', 'cancel-login'], true)) {
             if (! AdminAccess::canInviteEmployees($permissions)) {
                 throw new DomainException('You need access to manage invitations.');
             }
-            $draft = $this->drafts->requirePending($scope, $this->number('draft_id'), $this->employeeBranches);
-            if ($this->input('action') === 'cancel-invitation') {
+            if (in_array($this->input('action'), ['invite-login', 'cancel-login'], true)) {
+                $owner = $this->employees->requireInOrganization($scope, $this->number('id'), true, $this->employeeBranches);
+                $draft = $this->drafts->unlinked($scope, (int) $owner['id']);
+                if ($owner['user_id'] !== null || (int) $owner['branch_id'] !== (int) $draft['branch_id']) {
+                    throw new DomainException('The employee account or branch has changed.');
+                }
+            } else {
+                $draft = $this->drafts->requirePending($scope, $this->number('draft_id'), $this->employeeBranches);
+            }
+            if (in_array($this->input('action'), ['cancel-invitation', 'cancel-login'], true)) {
                 $invite = $this->number('invite_id');
                 if ($invite === null || $invite !== (int) $draft['invite_id']) {
                     throw new DomainException('The invitation changed. Reload the employee record before cancelling it.');
@@ -134,7 +152,7 @@ final class EmployeeManagement
                 ]);
                 return ['message' => 'Employee invitation cancelled.'];
             }
-            $code = $admin->invite(
+            return $admin->inviteWithDelivery(
                 $actor,
                 (int) $scope['company_id'],
                 (int) $draft['branch_id'],
@@ -142,7 +160,6 @@ final class EmployeeManagement
                 $draft['email'],
                 (int) $draft['id'],
             );
-            return ['message' => 'Employee invitation created.', 'invite_code' => $code];
         }
         $id = $this->number('id');
         $before = $id === null ? null : $this->employees->requireInOrganization($scope, $id, branches: $this->employeeBranches);
@@ -153,7 +170,8 @@ final class EmployeeManagement
             ? $this->drafts->requirePending($scope, $this->number('draft_id'), $this->employeeBranches)
             : null;
         $salary = null;
-        if (($this->input['monthly_salary'] ?? '') !== '' || ($this->input['salary_month'] ?? '') !== '') {
+        if (($this->input['monthly_salary'] ?? '') !== '' || ($this->input['salary_month'] ?? '') !== ''
+            || StartingPayroll::requested($this->input)) {
             if (! in_array('payroll_inputs', $permissions, true)) {
                 throw new DomainException('You need permission to manage payroll inputs.');
             }
@@ -163,7 +181,7 @@ final class EmployeeManagement
             $company = $this->scopedRow('hr_companies', ['tenant_id' => $scope['tenant_id']], (int) $scope['company_id']);
             $salary = EmployeeSalary::details($company['currency'], $this->input);
         }
-        $userId = $before === null ? $this->number('user_id') : (int) $before['user_id'];
+        $userId = $before === null ? $this->number('user_id') : $before['user_id'];
         if ($draftBefore !== null && $userId !== null) {
             throw new DomainException('Use the pending employee’s invitation to link their account.');
         }
@@ -171,6 +189,12 @@ final class EmployeeManagement
         AdminAccess::requireBranch($this->employeeBranches, (int) $branch['id']);
         if ($branch['archived_at'] !== null) {
             throw new DomainException('Select an active branch.');
+        }
+        if ($salary !== null && $company['currency'] === 'INR' && $company['country'] === 'IN'
+            && StartingPayroll::requested($this->input)) {
+            $salary = (new StartingPayroll($this->db))->prepare(
+                $scope + ['branch_id' => $branch['id']], $salary, $this->input,
+            );
         }
         if ($before === null && $userId !== null) {
             $grants = $this->db->table('hr_access_grants')->where($scope + ['user_id' => $userId, 'revoked_at' => null])
@@ -219,11 +243,12 @@ final class EmployeeManagement
                 }
             }
             $masterId = $this->number($field);
+            // The original pattern remains the fallback before the first dated schedule.
+            if ($before !== null && $kind === 'weekly_off') {
+                continue;
+            }
             if ($masterId !== null) {
                 $master = $this->scopedRow('hr_org_catalog', $scope + ['kind' => $kind], $masterId);
-                if ($kind === 'weekly_off' && WeeklyOffPattern::isPreset($master['details'])) {
-                    throw new DomainException('Assign this weekly-off pattern through the employee’s dated Work schedule.');
-                }
                 if ($kind === 'shift' && $masterId !== (int) ($before['shift_id'] ?? $draftBefore['shift_id'] ?? 0)) {
                     AttendanceDates::requireSameDayShift($master['details'] ?? '');
                 }
@@ -266,6 +291,13 @@ final class EmployeeManagement
                     }
                     $values = $this->preserveOmittedProfileFields($values, $current);
                     $values = $this->applyEmploymentOptions($scope, $values, $current);
+                    $email = $values['email'] !== $current['email'] ? $values['email'] : '';
+                    $phone = EmployeeContacts::phone($values);
+                    if ($email !== '' || $phone !== EmployeeContacts::phone($current)) {
+                        (new EmployeeContacts($db, $scope, draftId: $draftId))->reserve(
+                            $email, $phone !== EmployeeContacts::phone($current) ? $phone : '',
+                        );
+                    }
                     if (array_key_exists('opening_leave', $this->input)) {
                         $previousOpening = OpeningLeave::decode($current['opening_leave_snapshot']);
                         $opening = (new OpeningLeave($db))->snapshot(
@@ -293,7 +325,7 @@ final class EmployeeManagement
             }
             return ['message' => 'Employee details saved. You can now create their invitation.'];
         }
-        $this->saveRecord($admin, $actor, 'employee', $scope + ['branch_id' => $branch['id']], $before, $values, $salary);
+        $this->saveRecord($admin, $actor, 'employee', $scope + ['branch_id' => $branch['id']], $before, $values, $salary, $permissions);
         return ['message' => 'Employee saved.'];
     }
 
@@ -302,7 +334,7 @@ final class EmployeeManagement
         $action = $this->input('action');
         $id = $this->number('id');
         $owner = match ($action) {
-            'invite', 'cancel-invitation', 'edit-draft' => $this->drafts->requirePending($scope, $this->number('draft_id'), $this->employeeBranches),
+            'invite', 'cancel-invitation', 'edit-draft', 'starting-salary' => $this->drafts->requirePending($scope, $this->number('draft_id'), $this->employeeBranches),
             'schedule-draft' => $this->drafts->requirePending($scope, $id, $this->employeeBranches),
             default => $id === null ? null : $this->employees->requireInOrganization($scope, $id, branches: $this->employeeBranches),
         };
@@ -315,9 +347,11 @@ final class EmployeeManagement
         return $permissions;
     }
 
-    private function saveRecord(Administration $admin, int $actor, string $kind, array $scope, ?array $before, array $values, ?array $salary): void
-    {
-        $admin->write(function () use ($admin, $actor, $kind, $scope, $before, $values, $salary): void {
+    private function saveRecord(
+        Administration $admin, int $actor, string $kind, array $scope, ?array $before,
+        array $values, ?array $salary, array $permissions = [],
+    ): void {
+        $admin->write(function () use ($admin, $actor, $kind, $scope, $before, $values, $salary, $permissions): void {
             $db = $this->db;
             if ($before === null && $kind === 'employee' && ! empty($values['active'])) {
                 (new \App\Modules\Platform\Services\TenantEntitlements($db))->requireSeat((int) $scope['tenant_id']);
@@ -330,6 +364,8 @@ final class EmployeeManagement
             if ($before === null) {
                 $this->validateManagerChange($scope, $values['manager_id'] ?? null, null, null);
                 $values = $this->applyEmploymentOptions($scope, $values);
+                $email = $values['email'] ?? (new PasswordIdentityModel($db))->email((int) $values['user_id']);
+                (new EmployeeContacts($db, $scope))->reserve($email, EmployeeContacts::phone($values));
                 $model = $kind === 'employee' ? $this->employees : $this->drafts;
                 $opening = (new OpeningLeave($db))->snapshot($scope, $actor, $this->input['opening_leave'] ?? null);
                 if ($kind === 'employee_onboarding') {
@@ -349,6 +385,8 @@ final class EmployeeManagement
             } else {
                 $id = (int) $before['id'];
                 $before = $this->employees->lockAtExpectedBranch(['branch_id' => $before['branch_id']] + $scope, $id);
+                // Invitation acceptance may have linked an account while this form was open.
+                unset($values['user_id']);
                 $this->validateManagerChange($scope, $values['manager_id'] ?? null, $before, $id);
                 if (array_key_exists('active', $values) && (int) $values['active'] !== (int) $before['active']) {
                     throw new DomainException('Use Employment lifecycle to change employee status.');
@@ -364,7 +402,15 @@ final class EmployeeManagement
                 }
                 $values = $this->preserveOmittedProfileFields($values, $before);
                 $values = $this->applyEmploymentOptions($scope, $values, $before);
-                $values = $this->applyWorkEmail($admin, $actor, $scope, $before, $values);
+                $phone = EmployeeContacts::phone($values);
+                if ($phone !== '' && $phone !== EmployeeContacts::phone($before)) {
+                    (new EmployeeContacts($db, $scope, $id))->reserve('', $phone);
+                }
+                if ($before['user_id'] === null) {
+                    $this->syncUnlinkedContact($admin, $actor, $scope, $before, $values, $permissions);
+                } else {
+                    $values = $this->applyWorkEmail($admin, $actor, $scope, $before, $values, $permissions);
+                }
                 $this->employees->updateInOrganization($scope, $id, $values);
             }
             $this->saveEmployeeNumber($admin, $actor, $scope, $id, $kind === 'employee_onboarding');
@@ -377,7 +423,13 @@ final class EmployeeManagement
                     (new OpeningLeave($db))->post($admin, $employee, $opening, $date);
                 }
                 $history->assignmentChanges($employee, $before, $actor, $date);
+                if ($before !== null && (int) $before['leave_id'] !== (int) $employee['leave_id']) {
+                    (new \App\Modules\Leave\Services\LeaveCredits($db))->assigned($admin, $employee, $date);
+                }
                 if ($before !== null) {
+                    if (array_key_exists('weekly_off_id', $this->input)) {
+                        $this->scheduleWeeklyOff($admin, $actor, $employee, $branch, $permissions);
+                    }
                     $this->auditContractedHours($admin, $actor, $scope, $id, $before, $values, $date);
                 }
             }
@@ -388,6 +440,48 @@ final class EmployeeManagement
             }
             $admin->record($actor, $kind . ($before === null ? '.created' : '.updated'), $id, $scope, $before, $auditValues);
         });
+    }
+
+    private function scheduleWeeklyOff(Administration $admin, int $actor, array $employee, array $branch, array $permissions): void
+    {
+        $scope = array_intersect_key($employee, array_flip(['tenant_id', 'company_id']));
+        $latest = (new EmployeeScheduleModel($this->db))->latestForEmployee($scope + ['employee_id' => $employee['id']]);
+        // Copy the schedule, never a one-day shift roster override.
+        $plan = $latest ? json_decode($latest['assignments'], true, flags: JSON_THROW_ON_ERROR) : [];
+        $previous = $latest ? ($plan['weekly_off']['id'] ?? null) : $employee['weekly_off_id'];
+        $next = $this->number('weekly_off_id');
+        $version = ($latest['effective_date'] ?? '') . ':' . (int) $previous;
+        if (isset($this->input['weekly_off_version']) && $this->input('weekly_off_version') !== $version) {
+            throw new DomainException('The work schedule changed. Refresh the employee and try again.');
+        }
+        if ((int) $previous === (int) $next) {
+            return;
+        }
+        if (! in_array('employees', $permissions, true) || ! $employee['active'] || $branch['archived_at'] !== null) {
+            throw new DomainException('An active employee and employee administration access are required to change weekly off.');
+        }
+        $date = $this->input('weekly_off_effective_date');
+        if (! AttendanceDates::validDate($date)) {
+            throw new DomainException('Choose the effective date for the new weekly off.');
+        }
+        $locked = (new \App\Modules\Payroll\Models\PayrollFinalEmployeeModel($this->db))->lastLockedMonth($employee);
+        if ($locked !== null && substr($date, 0, 7) <= substr($locked, 0, 7)) {
+            throw new DomainException('Choose a weekly off date after the last locked payroll month.');
+        }
+        foreach (EmployeeOnboardingProfile::ASSIGNMENTS as $kind => $label) {
+            if ($latest && $kind !== 'weekly_off') {
+                continue;
+            }
+            $id = $kind === 'weekly_off' ? $next : $employee[$kind . '_id'];
+            $plan[$kind] = $id === null ? null : array_intersect_key(
+                $this->scopedRow('hr_org_catalog', $scope + ['kind' => $kind], (int) $id),
+                array_flip(['id', 'name', 'details']),
+            );
+        }
+        (new EmployeeSchedule($this->db))->add(
+            $admin, $actor, $employee, $branch['timezone'], $date, $plan,
+            $this->input('weekly_off_reason') ?: 'Weekly off changed from Edit employee',
+        );
     }
 
     private function applyEmploymentOptions(array $scope, array $values, ?array $before = null): array
@@ -420,40 +514,67 @@ final class EmployeeManagement
         return $values;
     }
 
-    private function applyWorkEmail(Administration $admin, int $actor, array $scope, array $before, array $values): array
+    private function syncUnlinkedContact(Administration $admin, int $actor, array $scope, array $employee, array $values, array $permissions): void
     {
+        $id = (int) $employee['id'];
+        $draft = $this->drafts->unlinked($scope, $id);
+        $email = isset($this->input['work_email']) ? strtolower($this->input('work_email')) : $draft['email'];
+        $branch = (int) $values['branch_id'];
+        if ($email === $draft['email'] && $branch === (int) $draft['branch_id']) {
+            return;
+        }
+        if ($email !== $draft['email']) {
+            if (! AdminAccess::canInviteEmployees($permissions) || ! $employee['active']
+                || strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL)
+                || $this->input('email_version') !== hash('sha256', $draft['email'] . "\0")) {
+                throw new DomainException('Check the work email and refresh the employee before changing it.');
+            }
+            (new EmployeeContacts($this->db, $scope, $id))->reserve($email);
+        }
+        $this->drafts->changeUnlinkedContact($scope, $draft, $email, $branch);
+        $admin->record($actor, 'employee.invite_contact_changed', $id, $employee, null, ['branch_id' => $branch]);
+    }
+
+    private function applyWorkEmail(
+        Administration $admin, int $actor, array $scope, array $before, array $values, array $permissions,
+    ): array {
         if (! array_key_exists('work_email', $this->input)) {
             return $values;
         }
         $input = $this->input['work_email'];
-        $email = is_string($input) ? trim($input) : null;
-        if ($email === null || ($email !== '' && (strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL)))) {
-            throw new DomainException('Enter a valid work email address.');
+        $email = is_string($input) ? trim($input) : '';
+        if (strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            throw new DomainException('Enter a valid work and sign-in email.');
         }
 
+        $identities = new PasswordIdentityModel($this->db);
+        $current = $identities->email((int) $before['user_id']);
         $previous = json_decode($before['onboarding_profile'] ?? '{}', true) ?: [];
-        // A prefilled account address should not become a contact override when the form is saved.
-        if ($email !== '' && empty($previous['work_email'])
-            && $email === auth()->getProvider()->findById((int) $before['user_id'])?->email) {
+        $legacy = $previous['work_email'] ?? '';
+        if (($this->input['email_version'] ?? null) !== hash('sha256', $current . "\0" . $legacy)) {
+            throw new DomainException('Email details changed. Reload the employee record before saving.');
+        }
+        if (($this->input['use_previous_contact'] ?? '') === '1') {
+            if ($email !== $current || strlen($legacy) > 254 || ! filter_var($legacy, FILTER_VALIDATE_EMAIL)) {
+                throw new DomainException('Choose the saved contact address or enter a new email, not both.');
+            }
+            $email = $legacy;
+        }
+        if (strcasecmp($current, $email) === 0) {
             return $values;
         }
-        if ($email === ($previous['work_email'] ?? '')) {
-            return $values;
+        if (! AdminAccess::canInviteEmployees($permissions) || ! $before['active']) {
+            throw new DomainException('Changing a login requires employee invitation access and an active employee.');
         }
+        (new EmployeeContacts($this->db, $scope, (int) $before['id']))->reserve($email);
+        $identities->replaceEmployeeEmail($before, $current, strtolower($email), $actor, in_array('users', $permissions, true));
 
-        // Keep organization contact data separate from the shared account and its sign-in identity.
+        // Directory and self-service both read the linked identity. Retire any old contact override.
         $profile = json_decode($values['onboarding_profile'] ?? '{}', true, flags: JSON_THROW_ON_ERROR) + $previous;
-        if ($email === '') {
-            unset($profile['work_email']);
-        } else {
-            $profile['work_email'] = $email;
-        }
+        unset($profile['work_email']);
         $values['onboarding_profile'] = json_encode($profile, JSON_THROW_ON_ERROR);
-        $admin->record(
-            $actor, 'employee.work_email_changed', (int) $before['id'], $scope,
-            ['contact_override' => ! empty($previous['work_email'])], ['contact_override' => $email !== ''],
-        );
-
+        $admin->record($actor, 'employee.work_email_changed', (int) $before['id'], $scope,
+            ['contact_override' => $legacy !== ''], ['login_changed' => true, 'contact_override' => false]);
         return $values;
     }
 

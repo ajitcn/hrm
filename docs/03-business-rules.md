@@ -2,6 +2,10 @@
 
 The client authorized selection of development defaults. These rules and the India payroll baseline are configuration starting points, not certification of legal compliance. Verify statutory applicability and payroll results before production.
 
+## Optional reporting manager
+
+Invitation acceptance and onboarding can proceed without a reporting manager. Keep an active manager in the same organization. If the saved manager is unavailable at activation, leave the reporting line unassigned and record the skipped assignment in the employee creation audit. HR can assign a manager later in Reporting Lines. This does not change approval routing or reviewer permissions.
+
 ## Attendance and work
 
 Online flow: authenticate an active employee, resolve their dated shift and work assignment, then record Tap In or Tap Out with server receipt time. Tap In/Out marks attendance and does not log the user into or out of their account. Duplicate requests are idempotent; deny an In while a session is already open and an Out when none is open. Corrections require a reason and an authorized approver.
@@ -22,7 +26,7 @@ Daily attendance uses branch-local work dates, dated schedules for historical da
 
 The daily status page retains its intake for previously approved external leave. Managed leave uses the Leave approval and cancellation workflow, which updates attendance and the ledger together. Attendance rejects direct reversal of a managed entry.
 
-The **Every Sunday + 2nd and 4th Saturdays** pattern applies only through an individual dated Work schedule. Attendance and the roster treat those dates as scheduled days off, and leave requests skip them. In the payroll attendance worksheet, those dates are classified as scheduled weekly offs for eligible employees and retain normal calendar-day pay. Outside-employment days and exclusions retain their existing treatment. The separate review and lock workflow applies, and locked payroll is preserved.
+The **Every Sunday + 2nd and 4th Saturdays** pattern can be selected individually during onboarding under Attendance & Leaves or assigned through a dated Work schedule. It is excluded from branch and organization defaults. Edit employee records a weekly off change as a new schedule, preserving the initial pattern and all previous schedules. Choose a branch-local date from today onward, after the latest scheduled assignment and the employee’s last locked payroll month. Earlier dates keep their original pattern. Attendance and the roster treat those dates off as scheduled days off, and leave requests skip them. In the payroll attendance worksheet, those days are classified as scheduled weekly offs for eligible employees and retain normal calendar-day pay. Outside-employment days and exclusions retain their existing treatment. The separate review and lock workflow applies, and locked payroll is preserved.
 
 ### Attendance month-end review
 

@@ -35,8 +35,18 @@ $reconTap = $approvalInsert('hr_attendance_sessions', $scopeEmployee + [
 $reviewEvidence = static fn (): array => $monthReview->report($attendanceScope, $workBranch, $reconMonth, $reviewer, true);
 $expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Unreviewed recorded attendance', $testNow),
     'A branch with recorded evidence must have a reviewed month before reconciliation starts');
+$quick = new App\Modules\Payroll\Services\PayrollQuickStart($db);
+$quickForm = $quick->form($attendanceScope, $draftCompany, $reconMonth)['fields'];
+$quickRun = static fn (array $form): int => $quick->start($attendanceScope, $reviewer, $attendancePeriod,
+    $form['request_key'], $form['source_hash'], 'Open synthetic payroll attendance review');
+$expectInputFailure(fn () => $quickRun($quickForm), 'Quick preparation requires branch review');
+check((new App\Modules\Payroll\Models\PayrollDraftRunModel($db))->byRequest($attendanceScope, $reviewer, $quickForm['request_key']) === null,
+    'Blocked preparation does not leave a partial draft');
 $monthReview->save($attendanceScope, $workBranch, $attendancePeriod, $reviewer, 'reviewed', 0, $reviewEvidence()['hash'], 'Synthetic attendance checked', $testNow);
-$reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Open synthetic payroll attendance review', $testNow);
+$quickForm = $quick->form($attendanceScope, $draftCompany, $reconMonth)['fields'];
+$reconDraftId = $quickRun($quickForm);
+check($quickRun($quickForm) === $reconDraftId, 'Preparing twice reuses the same draft and attendance review');
+$reconPath = "organization/$company/payroll/drafts/$reconDraftId/attendance";
 $reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Open synthetic payroll attendance review', $testNow);
 $reconSheet = $sheetModel->forDraft($attendanceScope, $reconDraftId);
 check((int) $reconSheet['cycle'] === 1 && count($eventModel->history($attendanceScope, (int) $reconSheet['id'])) === 1,
@@ -64,6 +74,10 @@ check((int) $latestLine['eligible_units'] === 58 && (int) $latestLine['leave_uni
     && (int) $latestLine['absence_units'] === 3 && (int) $latestLine['payable_units'] === 53
     && count($lineModel->history($attendanceScope, $reconSheet, $reconCandidate)) === 1,
     'Full and half days are counted exactly and an AJAX replay does not duplicate the classified line');
+check($reconciliation->nextCandidate($attendanceScope, $reconDraftId, $reconActor, 'approve') === $reconCandidate
+    && $reconciliation->nextCandidate($attendanceScope, $reconDraftId, $reviewer, 'approve') === null
+    && $reconciliation->nextCandidate($attendanceScope, $reconDraftId, $reviewer, 'submit') !== $reconCandidate,
+    'Next employee separates unprepared records from pending decisions and skips self-review');
 $approval = ['action' => 'approve', 'cycle' => '1', 'revision' => '1', 'reason' => 'Verified synthetic day allocations'];
 $expectInputFailure(fn () => $reconciliation->changeLine($attendanceScope, $reconDraftId, $reconCandidate, $reviewer, $approval),
     'The preparer cannot approve their own classification');
@@ -103,6 +117,17 @@ check((int) $payload['lines'][$reconCandidate]['payable_units'] === 53 && $paylo
 $switchCaseActor($reconReviewer);
 $request->setGlobal('get', ['version' => '3']);
 $initWork($reconController);
+$request->setMethod('POST');
+$request->setGlobal('post', [
+    'action' => 'lock', 'version' => '2', 'reason' => 'Lock reviewed payroll attendance', 'next' => 'calculation',
+]);
+$request->setHeader('X-HRM-Form', '1');
+$lockResponse = $formFilter->after($request, $reconController->change($company, $reconDraftId));
+$request->removeHeader('X-HRM-Form');
+check(json_decode($lockResponse->getBody(), true)['location'] === site_url("$draftPath/$reconDraftId/calculation"),
+    'Lock and calculate opens the preview without repeating the lock');
+$request->setMethod('GET');
+$request->setGlobal('post', []);
 check(str_contains($reconController->index($company, $reconDraftId)->getBody(), 'Lock version 3'),
     'The saved lock is available as a distinct read-only worksheet');
 $initWork($draftController);
@@ -128,4 +153,5 @@ $initWork($reconController);
 check($reconController->index($company, $reconDraftId)->getStatusCode() === 403, 'Restricted branch users cannot open company payroll attendance');
 $switchCaseActor($orgAdmin);
 $request->setGlobal('get', []);
+require __DIR__ . '/payroll-automatic-days.php';
 echo "Passed payroll attendance reconciliation, half-day allocations, AJAX, separate approval, stale evidence, immutable locks and payslip protection.\n";

@@ -77,6 +77,9 @@ $page = new EmployeePerformanceController();
 $switchCaseActor($orgAdmin);
 $initWork($page);
 $raterPage = $page->index($company, $employeeId)->getBody();
+check(str_contains($raterPage, 'Latest rating · ') && str_contains($raterPage, '<strong>90%</strong>')
+    && substr_count($raterPage, '<progress aria-label=') >= 5 && str_contains($raterPage, 'Review status'),
+    'The employee scorecard renders the latest percentage and criterion breakdown above history');
 check(str_contains($raterPage, '45 / 50') && ! str_contains($raterPage, 'performance-decision-' . $review['id']),
     'The preparer can see their proposal but has no approval dialog');
 $switchCaseActor($users->findById($reviewer));
@@ -257,6 +260,8 @@ check(str_contains($directory->index($company)->getBody(), 'Submit ratings to ad
 $changeGranularRole(['employee_view', 'performance_create']);
 $initWork($page);
 $ratingOnly = $page->index($company, $employeeId)->getBody();
+check(str_contains($ratingOnly, 'performance-scorecard') && ! str_contains($ratingOnly, 'performance-pay-value'),
+    'Employee scorecards keep pay history private for rating-only users');
 check(str_contains($ratingOnly, 'Performance fixture') && ! str_contains($ratingOnly, 'data-performance-salaries=')
     && ! str_contains($ratingOnly, 'name="override_percentage"') && ! str_contains($ratingOnly, '11,250'),
     'A delegated rater without Payroll Inputs cannot read salaries or override the percentage');

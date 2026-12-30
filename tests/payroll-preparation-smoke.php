@@ -71,8 +71,49 @@ $switchCaseActor($orgAdmin);
 $request->setGlobal('get', $payrollQuery);
 $initWork($payrollPage);
 $markup = html_entity_decode($payrollPage->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+check(str_contains($markup, 'aria-label="Monthly payroll steps"') && str_contains($markup, 'aria-current="step">Salaries')
+    && str_contains($markup, 'class="pay-stage-track"') && str_contains($markup, 'class="pay-stage-steps"')
+    && str_contains($markup, 'All records') && str_contains($markup, 'Linked employees')
+    && str_contains($markup, 'Check inputs') && str_contains($markup, 'Calculate pay') && str_contains($markup, 'Review & pay')
+    && str_contains($markup, 'Payroll Settings') && str_contains($markup, 'Payslips & Payments'),
+    'Process Payroll exposes guided steps and the authorized menus');
+$salariesHtml = html_entity_decode($payrollPage->salaries($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+$workspaceController = new App\Modules\Payroll\Controllers\PayrollWorkspaceController();
+$initWork($workspaceController);
+$dashboardHtml = html_entity_decode($workspaceController->dashboard($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+$settingsHtml = html_entity_decode($workspaceController->settings($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+check(substr_count($dashboardHtml, "payroll/settings?month=$payrollMonth") >= 2
+    && str_contains($salariesHtml, 'status=other-review') && str_contains($salariesHtml, 'status=employees')
+    && str_contains($markup, 'aria-current="step">Salaries</a>'),
+    'Payroll navigation carries the month and salary checks open filtered lists');
+check(str_contains($dashboardHtml, 'aria-label="Payroll stages"')
+    && str_contains($dashboardHtml, 'aria-current="step"')
+    && ! str_contains($settingsHtml, 'aria-label="Payroll stages"')
+    && str_contains($dashboardHtml, "payroll/salaries?month=$payrollMonth&status=missing")
+    && str_contains($dashboardHtml, 'Start · Attendance') && str_contains($settingsHtml, 'Salary & tax')
+    && str_contains($dashboardHtml, 'Loans & Deductions') && str_contains($settingsHtml, '#statutory-defaults')
+    && str_contains($settingsHtml, 'id="statutory-defaults"') && str_contains($settingsHtml, 'name="pt_amount"')
+    && str_contains($settingsHtml, 'name="return_to"')
+    && str_contains($settingsHtml, 'Bank layouts'), 'Payroll dashboard and settings link to scoped tools');
+$loanDirectory = new App\Modules\Payroll\Controllers\SalaryLoanController();
+$initWork($loanDirectory);
+$request->setGlobal('get', $payrollQuery + ['employee' => (string) $workEmployee['id']]);
+$personalLoans = html_entity_decode($loanDirectory->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+check(str_contains($personalLoans, "/employees/{$workEmployee['id']}/payroll?month=$payrollMonth")
+    && str_contains($personalLoans, 'All loans') && ! str_contains($personalLoans, 'id="loan-month"'),
+    'Employee loan page keeps the selected month and omits organization-wide recoveries');
+$request->setGlobal('get', ['employee' => '999999999']);
+check($loanDirectory->index($company)->getStatusCode() === 403, 'An unknown employee cannot open a company-wide loan list');
+$request->setGlobal('get', $payrollQuery);
+check(str_contains($salariesHtml, 'Employee Salaries') && str_contains($salariesHtml, 'INR 30252.50')
+    && str_contains($salariesHtml, 'Linked employees') && str_contains($salariesHtml, 'Login not linked')
+    && str_contains($salariesHtml, 'salary-deduction-total')
+    && str_contains($salariesHtml, 'Basic pay') && str_contains($salariesHtml, 'Salary history')
+    && str_contains($salariesHtml, "?month=$payrollMonth#salary-structure")
+    && ! str_contains($salariesHtml, 'Monthly payroll steps'), 'Salary directory is separate from monthly processing');
 check(str_contains($markup, 'INR 30252.50') && str_contains($markup, 'Statutory settings need review')
-    && str_contains($markup, 'INR 19800.15') && str_contains($markup, 'Account setup pending')
+    && str_contains($markup, 'INR 19800.15') && str_contains($markup, 'Employee login not linked')
+    && str_contains($markup, 'View onboarding')
     && str_contains($markup, "/employees/onboarding/$newDraft")
     && str_contains($markup, "/employees/{$workEmployee['id']}/deductions")
     && str_contains($markup, 'INR 350.25 (1)') && str_contains($markup, 'INR 860.75 (2)') && str_contains($markup, 'BDT 35.00 (1)')
@@ -82,6 +123,11 @@ check(str_contains($markup, 'INR 30252.50') && str_contains($markup, 'Statutory 
     && ! str_contains($markup, 'INR 71200.20') && ! str_contains($markup, 'INR 71300.20')
     && ! str_contains($markup, 'Private advance fixture') && ! str_contains($markup, 'Private deduction fixture'),
     'Payroll preparation shows effective salary, pending employee setup and separate totals for active drafts and non-voided advances');
+check(str_contains($markup, 'id="prepare-month"') && str_contains($markup, 'name="source_hash"')
+    && str_contains($markup, 'Prepare & review days'), 'Quick preparation uses a source-bound confirmation');
+check(str_contains($markup, 'data-pay-editor') && str_contains($markup, 'Deduction breakdown')
+    && str_contains($markup, 'Est. net') && str_contains($markup, '#edit-salary-structure'),
+    'The monthly list exposes full-month estimates, deduction breakdown and inline salary editing.');
 check(str_contains($markup, 'aria-label="Change payroll month"')
     && str_contains($markup, "/payroll/inputs?month=$payrollMonth")
     && str_contains($markup, "/payroll/final?month=$payrollMonth")
@@ -94,13 +140,14 @@ check(str_contains($markup, 'href="#payroll-setup-guide" data-editor-trigger')
     && str_contains($markup, 'class="payroll-preparation-money"')
     && str_contains($markup, 'class="payroll-preparation-deductions"'),
     'Payroll preparation offers an on-demand setup guide and groups salary and deduction values in the list');
-check(str_contains($markup, 'data-status-tone="warning">Account setup pending')
+check(str_contains($markup, 'data-status-tone="warning">Employee login not linked')
     && str_contains($markup, 'data-status-tone="danger">Salary missing')
     && str_contains($markup, 'data-payroll-tone="danger"'),
     'Payroll preparation distinguishes missing salaries from pending account setup');
 $request->setGlobal('get', $payrollQuery + ['q' => 'PAY-MAY', 'status' => 'advances']);
 $filtered = $payrollPage->index($company)->getBody();
-check(str_contains($filtered, 'PAY-MAY') && ! str_contains($filtered, 'Payroll setup fixture') && str_contains($filtered, '<details class="filter-panel">'),
+check(str_contains($filtered, 'PAY-MAY') && str_contains($filtered, 'Remove filter PAY-MAY')
+    && ! str_contains($filtered, 'Payroll setup fixture') && str_contains($filtered, '<details class="filter-panel">'),
     'The payroll input filters use employee number and keep the standard closed filter panel');
 $request->setGlobal('get', ['month' => '2001-06', 'q' => 'PAY-MAY'] + $payrollQuery);
 $june = $payrollPage->index($company)->getBody();
@@ -112,8 +159,22 @@ check(! str_contains($payrollPage->index($company)->getBody(), 'Payroll leaver f
 $request->setGlobal('get', ['month' => $payrollMonth]);
 $salaryPage = new App\Modules\Payroll\Controllers\EmployeePayrollController();
 $initWork($salaryPage);
-check(str_contains($salaryPage->index($company, (int) $workEmployee['id'])->getBody(), 'name="salary_month" value="2001-05"'),
+$salaryMarkup = html_entity_decode($salaryPage->index($company, (int) $workEmployee['id'])->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+check(str_contains($salaryMarkup, 'data-pay-tone="pay"') && str_contains($salaryMarkup, 'data-pay-tone="applies"')
+    && str_contains($salaryMarkup, 'data-pay-tone="review"') && str_contains($salaryMarkup, 'data-pay-tone="neutral"')
+    && str_contains($salaryMarkup, 'In effect') && str_contains($salaryMarkup, 'Scheduled'),
+    'The selected payroll month distinguishes salary versions and statutory coverage');
+check(str_contains($salaryMarkup, 'name="salary_month" value="2001-05"'),
     'Payroll preparation carries the month into the existing salary editor');
+check(str_contains($salaryMarkup, 'href="#salary-structure" data-editor-trigger'),
+    'The salary history toolbar opens the salary structure editor');
+$bankPage = new App\Modules\Employees\Controllers\EmployeeSensitiveRecordsController();
+$initWork($bankPage);
+check(str_contains(html_entity_decode($bankPage->index($company, (int) $workEmployee['id'], 'bank')->getBody()),
+    "/employees/{$workEmployee['id']}/payroll#salary-structure"), 'Bank details deep-link to the authorized salary editor');
+check(App\Modules\Payroll\Services\EmployeePayrollProfiles::readOnlyReason(['active' => 1]) === ''
+    && str_contains(App\Modules\Payroll\Services\EmployeePayrollProfiles::readOnlyReason(
+        ['active' => 0]), 'inactive'), 'Active salary records are editable and inactive ones stay read-only');
 $request->setGlobal('get', $payrollQuery + ['view' => 'attendance']);
 $attendanceMarkup = html_entity_decode($payrollPage->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 check(str_contains($attendanceMarkup, 'Reopened') && str_contains($attendanceMarkup, "/attendance/month-end?branch=$workBranch&month=$payrollMonth")
@@ -130,7 +191,11 @@ check($payrollPage->index($company)->getStatusCode() === 403, 'Unknown branches 
 $request->setGlobal('get', $payrollQuery);
 $initWork($payrollPage);
 check($payrollPage->index($other)->getStatusCode() === 403, 'Payroll preparation requires a grant in the selected organization');
+check($payrollPage->salaries($other)->getStatusCode() === 403, 'Salary management enforces organization scope');
+check($workspaceController->dashboard($other)->getStatusCode() === 403, 'Payroll dashboard rejects other companies');
 $switchCaseActor($taskManager);
+$initWork($workspaceController);
+check($workspaceController->settings($company)->getStatusCode() === 403, 'Branch management cannot configure company payroll');
 $initWork($payrollPage);
 check($payrollPage->index($company)->getStatusCode() === 403, 'Branch manager attendance access never grants salary access');
 $switchCaseActor($users->findById($adminId));
@@ -140,11 +205,14 @@ $switchCaseActor($payrollReader);
 $initWork($payrollPage);
 $request->setGlobal('get', $payrollQuery + ['status' => 'missing']);
 $missing = $payrollPage->index($company)->getBody();
+check(! str_contains($missing, 'id="prepare-month"'), 'Limited payroll users cannot start a worksheet');
 check(str_contains($missing, 'Payroll leaver fixture') && ! str_contains($missing, 'PAY-MAY') && ! str_contains($missing, 'Branch attendance'),
     'A payroll role can follow up on missing salary records without receiving attendance privileges');
 $request->setGlobal('get', $payrollQuery + ['view' => 'attendance']);
 $initWork($payrollPage);
 check($payrollPage->index($company)->getStatusCode() === 403, 'The branch attendance tab checks its own permission on a direct GET');
+$request->setGlobal('get', $payrollQuery + ['view' => 'summary']);
+check($payrollPage->index($company)->getStatusCode() === 403, 'Individual pay summary requires attendance and leave access');
 $switchCaseActor($orgAdmin);
 $request->setGlobal('get', []);
 echo "Passed payroll preparation month and scope, salary versions, onboarding, drafts, advances, and operational review status.\n";

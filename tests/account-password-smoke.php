@@ -70,3 +70,32 @@ session()->set('hrm_credential', $oldBinding);
 check((new CredentialSession())->before($request)?->getHeaderLine('Location') === site_url('login') && ! auth()->loggedIn(),
     'A stale session loses access on its next request');
 echo "Passed account password, failed login privacy, role access, shared AJAX, audit and stale session checks.\n";
+
+$emailPage = new App\Modules\Access\Controllers\EmailController();
+$emailPage->initController($request, service('response', null, false), service('logger'));
+check($emailPage->update()->getHeaderLine('Location') === site_url('login'), 'Email changes require authentication');
+$request->setGlobal('post', ['email' => $accountEmail, 'password' => $newSecret]);
+$login->loginAction();
+check(str_contains(html_entity_decode($emailPage->index()->getBody()), $accountEmail), 'Owner sees their sign-in email');
+$newLoginEmail = 'updated-owner@example.test';
+$emailPost = ['new_email' => $newLoginEmail, 'confirm_email' => $newLoginEmail,
+    'current_password' => $newSecret, 'user_id' => $adminId];
+foreach ([['current_password' => 'wrong'], ['confirm_email' => 'other@example.test'],
+    ['new_email' => $orgAdmin->email, 'confirm_email' => $orgAdmin->email]] as $invalid) {
+    $request->setGlobal('post', $invalid + $emailPost);
+    $emailPage->update();
+    check($users->findById($accountId)->email === $accountEmail, 'Invalid email changes leave login intact');
+}
+$request->setGlobal('post', $emailPost);
+$request->setHeader('X-HRM-Form', '1');
+$emailReply = $formFilter->after($request, $emailPage->update());
+$request->removeHeader('X-HRM-Form');
+$emailAuth = auth('session')->getAuthenticator();
+check(json_decode($emailReply->getBody(), true)['location'] === site_url('account/email')
+    && AccountPassword::matches($users->findById($accountId))
+    && $emailAuth->check(['email' => $newLoginEmail, 'password' => $newSecret])->isOK()
+    && ! $emailAuth->check(['email' => $accountEmail, 'password' => $newSecret])->isOK()
+    && $db->table('hr_admin_audit')->where(['actor_id' => $accountId, 'action' => 'account.email_changed'])->countAllResults() === 1,
+    'Account owner changes only their own email and Shield accepts only the new login');
+auth()->logout();
+echo "Passed owner-only email change and old/new sign-in checks.\n";

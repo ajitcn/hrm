@@ -55,10 +55,15 @@ final class PayrollStatutoryPolicies
         }
         $admin = new Administration($this->db);
         return $admin->write(function () use ($scope, $actor, $input, $key, $admin): int {
-            [$company] = $this->lockScope($scope, $actor, self::MANAGE);
+            [$company, $permissions] = $this->lockScope($scope, $actor, self::MANAGE);
+            $choice = PayrollSubmission::choice($input, PayrollSubmission::allowed($scope, $actor, $permissions, self::REVIEW));
             $terms = $this->terms($company, $input);
             $prior = $this->policies->request($scope, $actor, $key);
             if ($prior !== null) {
+                if ($choice['state'] === 'approved' && ($prior['state'] !== 'approved'
+                    || (int) $prior['decision_by'] !== $actor || $prior['decision_reason'] !== $choice['reason'])) {
+                    throw new DomainException('This submission already exists. Open its saved decision.');
+                }
                 foreach ($terms as $field => $value) {
                     if ((string) $prior[$field] !== (string) $value) {
                         throw new DomainException('This form has been used. Open a new form for a different proposal.');
@@ -73,6 +78,9 @@ final class PayrollStatutoryPolicies
             ];
             $id = (int) $this->policies->insert($record);
             $admin->record($actor, 'payroll_statutory.proposed', $id, $scope + ['branch_id' => $terms['branch_id']], null, $this->audit($record));
+            if ($choice['state'] === 'approved') {
+                $this->decide($scope, $actor, $id, 'approved', $choice['reason']);
+            }
             return $id;
         });
     }
@@ -94,7 +102,7 @@ final class PayrollStatutoryPolicies
                     && (int) $record['decision_by'] === $actor && $record['decision_reason'] === $reason) {
                     return;
                 }
-                throw new DomainException('This decision requires the preparer or a separate authorized reviewer and a pending proposal.');
+                throw new DomainException('This decision requires a pending proposal and statutory policy access.');
             }
             if ($target === 'approved') {
                 $this->requireBranch($scope, $record['branch_id'] === null ? null : (int) $record['branch_id']);
@@ -109,7 +117,9 @@ final class PayrollStatutoryPolicies
                 throw new DomainException('The proposal changed before this decision was saved.');
             }
             $admin->record($actor, 'payroll_statutory.' . $target, $id, $scope + ['branch_id' => $record['branch_id']],
-                $this->audit($record), $this->audit(['state' => $target] + $record));
+                $this->audit($record), $this->audit(['state' => $target] + $record) + [
+                    'self_approved' => $target === 'approved' && (int) $record['preparer_id'] === $actor,
+                ]);
         });
     }
 
@@ -119,7 +129,12 @@ final class PayrollStatutoryPolicies
             return [];
         }
         if ((int) $record['preparer_id'] === $actor) {
-            return in_array(self::MANAGE, $permissions, true) ? ['withdrawn'] : [];
+            if (! in_array(self::MANAGE, $permissions, true)) {
+                return [];
+            }
+            $canApprove = in_array(self::REVIEW, $permissions, true)
+                && AdminAccess::hasCompanyHrAuthority($actor, $record);
+            return $canApprove ? ['approved', 'withdrawn'] : ['withdrawn'];
         }
         return in_array(self::REVIEW, $permissions, true) ? ['approved', 'returned'] : [];
     }

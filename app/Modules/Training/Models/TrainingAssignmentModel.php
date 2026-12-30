@@ -39,8 +39,9 @@ final class TrainingAssignmentModel extends OrganizationScopedModel
             ->join('hr_employee_numbers n', 'n.employee_id = e.id AND n.tenant_id = e.tenant_id AND n.company_id = e.company_id', 'left')
             ->where([
                 'e.tenant_id' => $scope['tenant_id'], 'e.company_id' => $scope['company_id'], 'e.active' => 1,
-                'e.user_id !=' => $actor, 'b.archived_at' => null,
-            ])->orderBy('e.name')->orderBy('e.id')->get()->getResultArray();
+                'b.archived_at' => null,
+            ])->groupStart()->where('e.user_id !=', $actor)->orWhere('e.user_id', null)->groupEnd()
+            ->orderBy('e.name')->orderBy('e.id')->get()->getResultArray();
     }
 
     public function forEmployee(array $employee): array

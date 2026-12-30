@@ -8,9 +8,11 @@ use App\Modules\Payroll\Models\PayrollFinalRunModel;
 use App\Modules\Payroll\Services\PayrollAttendanceEvidence;
 use App\Modules\Payroll\Services\PayrollDraftRunPresenter;
 use App\Modules\Payroll\Services\PayrollDraftRuns;
+use App\Modules\Payroll\Services\PayrollDraftRemoval;
 use App\Modules\Payroll\Services\PayrollRunNavigation;
 use App\Modules\Payroll\Services\PayrollPreparation;
 use CodeIgniter\Database\Exceptions\DatabaseException;
+use App\Modules\Payroll\Services\PayrollQuickStart;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -38,7 +40,7 @@ final class PayrollDraftRunController extends PayrollOrganizationController
         $page = [
             'section' => 'payroll-drafts', 'navigationKey' => 'payroll-preparation', 'pageTitle' => 'Draft payroll runs',
             'payrollMenuMonth' => $month->format('Y-m'),
-            'pageDescription' => 'Capture a versioned set of inputs for payroll reconciliation.',
+            'pageDescription' => 'Review salary, adjustments and attendance before calculating pay.',
             'featureView' => 'App\Modules\Payroll\Views\payroll_draft_run',
         ];
         if (! $runs->storageReady()) {
@@ -51,7 +53,8 @@ final class PayrollDraftRunController extends PayrollOrganizationController
         $snapshot = $runs->preview($scope, $org, $month);
         $latest = $model->latest($scope, $snapshot['month']);
         $history = $filters['view'] === 'history' ? $model->history($scope, $snapshot['month'], ($filters['page'] - 1) * 25) : [];
-        $draft = $presenter->preview($snapshot, $runs->hash($snapshot), $latest, $history, $filters, $default->format('Y-m'));
+        $locked = (new PayrollFinalRunModel($db))->locked($scope, $snapshot['month']);
+        $draft = $presenter->preview($snapshot, $runs->hash($snapshot), $latest, $history, $filters, $locked);
 
         return $this->page(compact('org', 'permissions', 'draft') + $page + [
             'primaryRecordAction' => $draft['primary'], 'secondaryRecordActions' => $draft['secondary'],
@@ -61,7 +64,8 @@ final class PayrollDraftRunController extends PayrollOrganizationController
     public function capture(int $companyId)
     {
         try {
-            [, $scope] = $this->draftAccess($companyId);
+            $start = $this->input('next') === 'attendance';
+            [, $scope] = $start ? $this->payrollAttendanceAccess($companyId) : $this->draftAccess($companyId);
         } catch (DomainException) {
             return $this->denied();
         }
@@ -69,6 +73,15 @@ final class PayrollDraftRunController extends PayrollOrganizationController
         $period = $this->input('month');
         $back = site_url($path) . '?' . http_build_query(['month' => $period]);
         try {
+            if ($start) {
+                $back = site_url("organization/$companyId/payroll/preparation") . '?' . http_build_query(['month' => $period]);
+                $id = (new PayrollQuickStart(db_connect()))->start(
+                    $scope, (int) auth()->id(), $period, $this->input('request_key'), $this->input('source_hash'), $this->input('reason'),
+                    $this->input('leave_pay') ?: 'review',
+                );
+                return redirect()->to(site_url("$path/$id/attendance"))
+                    ->with('admin_notice', 'Payroll prepared. Review payable days before locking attendance.');
+            }
             $runs = new PayrollDraftRuns(db_connect());
             $id = $runs->capture(
                 $scope, (int) auth()->id(), $period, $this->input('request_key'), $this->input('source_hash'), $this->input('reason'),
@@ -143,7 +156,11 @@ final class PayrollDraftRunController extends PayrollOrganizationController
             $secondary[] = ['label' => 'Open prior draft', 'href' => $draft['prior']['url'], 'icon' => 'file'];
         }
 
-        return $this->page(compact('org', 'permissions', 'draft') + [
+        $removal = (new PayrollDraftRemoval($db))->confirmation($scope, $record, $permissions);
+        if ($removal !== null) {
+            $secondary[] = PayrollDraftRemoval::ACTION;
+        }
+        return $this->page(compact('org', 'permissions', 'draft', 'removal') + [
             'section' => 'payroll-drafts', 'navigationKey' => 'payroll-preparation', 'pageTitle' => $draft['title'],
             'payrollMenuMonth' => substr($snapshot['month'], 0, 7),
             'runNavigation' => PayrollRunNavigation::forDraft($companyId, $id, $snapshot['month'], 'draft', $runLinks),
@@ -151,6 +168,26 @@ final class PayrollDraftRunController extends PayrollOrganizationController
             'featureView' => 'App\Modules\Payroll\Views\payroll_draft_run',
             'primaryRecordAction' => $primary, 'secondaryRecordActions' => $secondary,
         ]);
+    }
+
+    public function remove(int $companyId, int $id)
+    {
+        try {
+            [, $scope] = $this->payrollAttendanceAccess($companyId);
+        } catch (DomainException) {
+            return $this->denied();
+        }
+        $path = site_url("organization/$companyId/payroll/drafts");
+        try {
+            $month = (new PayrollDraftRemoval(db_connect()))->remove(
+                $scope, (int) auth()->id(), $id, $this->input('token'), $this->input('reason'),
+            );
+            return redirect()->to($path . '?month=' . $month)->with('admin_notice', 'Draft removed. Payroll inputs are unchanged.');
+        } catch (DomainException $error) {
+            return redirect()->to($path)->with('admin_error', $error->getMessage());
+        } catch (DatabaseException $error) {
+            return $this->payrollWriteError($path, $error);
+        }
     }
 
     private function draftAccess(int $companyId): array

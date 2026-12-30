@@ -24,6 +24,7 @@ final class LeaveCredits
 {
     private LeaveLedgerModel $ledger;
     private LeaveRules $rules;
+    private array $policyDates = [];
 
     public function __construct(private BaseConnection $db)
     {
@@ -33,6 +34,7 @@ final class LeaveCredits
 
     public function post(array $company, array $scope, int $actor, int $employeeId, int $typeId, string $action, string $period, string $reason, DateTimeImmutable $now): string
     {
+        $this->policyDates = [];
         LeaveRules::requireReason($reason);
         $admin = new Administration($this->db);
         return $admin->write(function () use ($admin, $company, $scope, $actor, $employeeId, $typeId, $action, $period, $reason, $now): string {
@@ -62,6 +64,7 @@ final class LeaveCredits
 
     public function runScheduled(array $scope, int $employeeId, DateTimeImmutable $now): array
     {
+        $this->policyDates = [];
         $admin = new Administration($this->db);
         return $admin->write(function () use ($admin, $scope, $employeeId, $now): array {
             $result = ['accruals' => 0, 'year_closures' => 0, 'blocked_year_closures' => 0];
@@ -86,6 +89,9 @@ final class LeaveCredits
                     continue;
                 }
                 $target = $context + ['type_id' => (int) $type['id']];
+                if ($placement <= $target['today']) {
+                    $result['accruals'] += (int) $this->grantAssignedYear($admin, $target);
+                }
                 for ($month = $firstPeriod; $month <= $local; $month = $month->modify('+1 month')) {
                     $period = $month->format('Y-m');
                     $date = $period . '-01';
@@ -104,6 +110,54 @@ final class LeaveCredits
             }
             return $result;
         });
+    }
+
+    private function rule(array $context, string $kind, string $date): ?array
+    {
+        // One locked employee per operation. Reuse dated policy lookups across leave types.
+        if (!array_key_exists($date, $this->policyDates)) {
+            $this->policyDates[$date] = (new AssignedLeavePolicy($this->db))->resolve($context, $date);
+        }
+        $type = (int) $context['type_id'];
+        return AssignedLeavePolicy::creditRule($this->policyDates[$date], $type, $kind)
+            ?? $this->rules->effective($context, (int) $context['branch_id'], $type, $kind, $date);
+    }
+
+    /** Called within the employee assignment transaction, with the employee row locked. */
+    public function assigned(Administration $admin, array $employee, string $today): void
+    {
+        $this->policyDates = [];
+        $policy = (new AssignedLeavePolicy($this->db))->resolve($employee, $today);
+        if ($policy === null || !$employee['active'] || ($this->placementSince($employee) ?? '9999-12-31') > $today) {
+            return;
+        }
+        $this->policyDates[$today] = $policy;
+        $types = (new LeaveTypeModel($this->db))->tracked($employee, current: true);
+        foreach ($policy['settings']['types'] as $type => $rules) {
+            if (isset($types[$type]) && ($rules['accrual']['mode'] ?? '') === 'annual') {
+                $this->grantAssignedYear($admin, $employee + [
+                    'today' => $today, 'actor_id' => 0, 'type_id' => (int) $type, 'reason' => 'Assigned leave policy',
+                ]);
+            }
+        }
+    }
+
+    // A midyear assignment can supply the first annual grant, never replace a posted balance.
+    private function grantAssignedYear(Administration $admin, array $context): bool
+    {
+        $rule = $this->rule($context, 'accrual', $context['today']);
+        if (!isset($rule['policy_id']) || $rule['settings']['mode'] !== 'annual') {
+            return false;
+        }
+        $type = $context['type_id'];
+        $year = (int) substr($context['today'], 0, 4);
+        if ($this->ledger->hasKind($context, $type, $year, ['opening', 'annual_grant', 'accrual', 'carry_out'])) {
+            return false;
+        }
+        $period = "$year-01";
+        $this->entry($admin, $context, 'annual_grant', $this->key('accrual', $type, $period), $year,
+            $rule['settings']['units'], ['policy_id' => $rule['policy_id'], 'policy_version' => $rule['id'], 'period' => $period]);
+        return true;
     }
 
     private function accrue(Administration $admin, array $context, string $period): string
@@ -129,7 +183,7 @@ final class LeaveCredits
         $type = $context['type_id'];
         $year = (int) substr($date, 0, 4);
         $period = substr($date, 0, 7);
-        $rule = $this->rules->effective($context, (int) $context['branch_id'], $type, 'accrual', $date);
+        $rule = $this->rule($context, 'accrual', $date);
         $mode = $rule['settings']['mode'] ?? 'disabled';
         if ($mode === 'disabled' || ($scheduled && (empty($rule['settings']['scheduled']) || $this->ledger->byKey($context, $key) !== null))) {
             return false;
@@ -143,8 +197,13 @@ final class LeaveCredits
             return false;
         }
         $kind = $annual ? 'annual_grant' : 'accrual';
-        $this->entry($admin, $context, $kind, $key, $year, $rule['settings']['units'], ['rule_id' => $rule['id'], 'period' => $period]);
+        $this->entry($admin, $context, $kind, $key, $year, $rule['settings']['units'], $this->source($rule) + ['period' => $period]);
         return true;
+    }
+
+    private function source(array $rule): array
+    {
+        return isset($rule['policy_id']) ? ['policy_id' => $rule['policy_id'], 'policy_version' => $rule['id']] : ['rule_id' => $rule['id']];
     }
 
     private function carry(Administration $admin, array $context, string $period): string
@@ -156,7 +215,7 @@ final class LeaveCredits
             return 'This balance year was already closed.';
         }
         $next = $year + 1;
-        $rule = $this->rules->effective($context, (int) $context['branch_id'], $type, 'carry', $context['today']);
+        $rule = $this->rule($context, 'carry', $context['today']);
         $mode = $rule['settings']['mode'] ?? 'disabled';
         if (! in_array($mode, ['capped', 'expire'], true) || (int) substr($context['today'], 0, 4) !== $next) {
             throw new DomainException('Year close requires an enabled rule and the immediately preceding balance year.');
@@ -175,7 +234,7 @@ final class LeaveCredits
         $next = (int) substr($context['today'], 0, 4);
         $year = $next - 1;
         $type = $context['type_id'];
-        $rule = $this->rules->effective($context, (int) $context['branch_id'], $type, 'carry', $context['today']);
+        $rule = $this->rule($context, 'carry', $context['today']);
         // Turning automation on midyear must not close the previous year retroactively.
         if (empty($rule['settings']['scheduled']) || ! in_array($rule['settings']['mode'], ['capped', 'expire'], true)
             || $rule['effective_date'] > "$next-01-01" || $year < 2000
@@ -211,7 +270,7 @@ final class LeaveCredits
         $period = (string) $year;
         $next = $year + 1;
         $credit = $rule['settings']['mode'] === 'expire' ? 0 : min($available, $rule['settings']['units']);
-        $meta = ['rule_id' => $rule['id'], 'source_year' => $year, 'destination_year' => $next];
+        $meta = $this->source($rule) + ['source_year' => $year, 'destination_year' => $next];
         $this->entry($admin, $context, 'carry_out', $this->key('carry', $type, $period), $year, -$credit, $meta);
         if ($available > $credit) {
             $this->entry($admin, $context, 'expiry', $this->key('expiry', $type, $period), $year, $credit - $available, $meta);
@@ -239,7 +298,7 @@ final class LeaveCredits
         $this->requirePlacement($context, $date);
         $branch = (int) $context['branch_id'];
         $year = (int) substr($date, 0, 4);
-        $rule = $this->rules->effective($context, $branch, $type, 'comp_off', $date);
+        $rule = $this->rule($context, 'comp_off', $date);
         $mode = $rule['settings']['mode'] ?? 'disabled';
         $holiday = (new LeaveHolidayModel($this->db))->forBranch($context, $branch, $date, $date) !== [];
         $schedule = (new EmployeeSchedule($this->db))->onDate($context, $date);

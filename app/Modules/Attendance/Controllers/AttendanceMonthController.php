@@ -7,6 +7,8 @@ use App\Modules\Attendance\Models\AttendanceMonthModel;
 use App\Modules\Attendance\Models\AttendanceMonthReviewModel;
 use App\Modules\Attendance\Services\AttendanceMonthPresenter;
 use App\Modules\Attendance\Services\AttendanceMonthReview;
+use App\Modules\Attendance\Services\AttendanceResolution;
+use App\Modules\Employees\Models\EmployeeNumberModel;
 use App\Modules\Organizations\Controllers\OrganizationController;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use DateTimeImmutable;
@@ -58,12 +60,21 @@ final class AttendanceMonthController extends OrganizationController
         $canReview = $service->canRecord($org, $actor, (int) $branchId);
         $report = $service->report($scope, (int) $branchId, $start, $actor, $includeRequests);
         $filters = $presenter->filters($this->request->getGet());
+        // Display identifiers only for employees in this scoped report, outside the review hash.
+        $numbers = $filters['view'] === 'history' || ! $report['people'] ? [] : array_column(
+            (new EmployeeNumberModel($db))->forOrganization($scope, array_keys($report['people']), []),
+            'number', 'employee_id'
+        );
         $reviews = new AttendanceMonthReviewModel($db);
         $latest = $reviews->latest($scope, (int) $branchId, $start->format('Y-m-d'));
         $history = $filters['view'] === 'history' ? $reviews->history($scope, (int) $branchId, $start->format('Y-m-d'), $filters['page']) : [];
         $block = $canReview && $branch['archived_at'] === null ? $service->reviewBlock($report, $start, $now) : null;
         $monthReport = $presenter->pageData(
             $branch, $branches, $start, $report, $latest, $history, $filters, $includeRequests, $canReview, $block, $actor, $defaultMonth,
+            $numbers,
+        );
+        $resolutionForms = (new AttendanceResolution($db))->attach(
+            $monthReport['collection'], $org, $scope, $branchIds, $actor, true, $includeRequests ? [$branchId] : []
         );
         $verification = ['label' => 'Employee verification', 'href' => $monthReport['verificationUrl'], 'icon' => 'audit', 'quiet' => true];
         $pageActions = [
@@ -72,7 +83,7 @@ final class AttendanceMonthController extends OrganizationController
             ['label' => 'Daily status', 'href' => $monthReport['dailyUrl'], 'icon' => 'clock'],
         ];
         return $this->page($data + [
-            'monthReport' => $monthReport, 'primaryRecordAction' => $pageActions[0],
+            'monthReport' => $monthReport, 'resolutionForms' => $resolutionForms, 'primaryRecordAction' => $pageActions[0],
             'secondaryRecordActions' => array_slice($pageActions, 1),
         ]);
     }

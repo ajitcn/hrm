@@ -96,7 +96,7 @@ final class AttendanceCorrections
                 throw new DomainException('The work date precedes your recorded employment or current branch assignment.');
             }
             if ($replay !== null) {
-                if (($replay['offboarding_submitted_by'] ?? null) === null
+                if (! isset($replay['staff_submitted_by']) && ($replay['offboarding_submitted_by'] ?? null) === null
                     && $replay['work_date'] === $date && $replay['in_utc'] === $start && $replay['out_utc'] === $end
                     && $replay['reason'] === $reason && (int) $replay['session_id'] === (int) $sessionId
                     && ($replay['request_type'] ?? null) === $type) {
@@ -109,6 +109,54 @@ final class AttendanceCorrections
                 'branch_id' => $session['branch_id'] ?? $current['branch_id'],
                 'original_out_utc' => $session['out_utc'] ?? null, 'in_utc' => $start, 'out_utc' => $end,
                 'reason' => $reason, 'request_key' => $key, 'request_type' => $type,
+            ]);
+        });
+    }
+
+    public function proposeTimes(
+        array $company, array $scope, int $actor, int $employeeId, int $sessionId, int $branch, string $date,
+        string $in, string $out, string $reason, string $key, DateTimeImmutable $now, string $originalOut,
+    ): void {
+        $this->validateRequest($reason, $key);
+        $admin = new Administration($this->db);
+        $admin->write(function () use (
+            $admin, $company, $scope, $actor, $employeeId, $sessionId, $branch, $date, $in, $out, $reason, $key, $now, $originalOut
+        ): void {
+            $this->employees->lockForChange($scope, $employeeId);
+            $employee = $this->employees->requireInOrganization($scope, $employeeId, true);
+            $session = $this->sessions->findForEmployee($employee, $sessionId);
+            if (! $session || (int) $session['branch_id'] !== $branch || $session['work_date'] !== $date
+                || ! (new AttendanceReviewAccess($this->db, $company, $actor))->canPropose($employee, $branch)) {
+                throw new DomainException('Choose an attendance record within your review scope.');
+            }
+
+            $zone = $session['timezone'];
+            [$start, $end] = $this->requestedInterval(
+                AttendanceCorrectionType::OTHER, $session, $session['out_utc'], $date . 'T' . $in, $date . 'T' . $out, $zone, true
+            );
+            if (strtotime($start) >= strtotime($end) || strtotime($end) > $now->getTimestamp()
+                || substr($this->localMinute($end, $zone), 0, 10) !== $date) {
+                throw new DomainException('Enter a Tap Out after Tap In on the same work date, no later than now.');
+            }
+            $previous = $this->corrections->replay($employee, $key);
+            if ($previous !== null) {
+                if ((int) ($previous['staff_submitted_by'] ?? 0) === $actor && (int) $previous['session_id'] === $sessionId
+                    && $previous['in_utc'] === $start && $previous['out_utc'] === $end && $previous['reason'] === $reason) {
+                    return;
+                }
+                throw new DomainException('Reload the record before submitting different times.');
+            }
+            if (($session['out_utc'] ?? '') !== $originalOut) {
+                throw new DomainException('Tap Out changed. Refresh attendance before correcting this session.');
+            }
+            if ($session['in_utc'] === $start && $session['out_utc'] === $end) {
+                throw new DomainException('Change Tap In or Tap Out before submitting a correction.');
+            }
+            $this->recordPending($admin, $employee, $actor, [
+                'staff_submitted_by' => $actor, 'session_id' => $sessionId, 'work_date' => $date, 'timezone' => $zone,
+                'branch_id' => $branch, 'original_out_utc' => $session['out_utc'], 'in_utc' => $start, 'out_utc' => $end,
+                'reason' => $reason, 'request_key' => $key, 'request_type' => $session['out_utc'] === null && $start === $session['in_utc']
+                    ? AttendanceCorrectionType::MISSED_TAP_OUT : AttendanceCorrectionType::OTHER,
             ]);
         });
     }
@@ -353,7 +401,7 @@ final class AttendanceCorrections
         ]);
         $admin->record($actor, 'attendance_correction.requested', $id, $scope, null, [
             'work_date' => $values['work_date'], 'session_id' => $values['session_id'], 'request_type' => $values['request_type'] ?? null,
-            'proposed_out_utc' => $values['out_utc'], 'reason' => 'Correction submitted for review. Employee reason saved on the request.',
+            'proposed_out_utc' => $values['out_utc'], 'reason' => 'Correction submitted for review. Reason saved on the request.',
         ]);
     }
 

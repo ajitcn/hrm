@@ -27,7 +27,7 @@ final class WorkspaceNavigation
                                 $this->link('admin/organization', 'Organization directory', 'building', $path),
                                 $this->link('admin/tenants', 'Tenants', 'building', $path),
                                 $this->link('admin/access', 'Organization admins', 'key', $path),
-                                $this->link('admin/delivery', 'Delivery settings', 'settings', $path),
+                                $this->link('admin/delivery', 'Delivery settings', 'settings', $path, true),
                             ]),
                             $this->group('Audit', 'audit', [
                                 $this->link('admin/audit', 'Audit log', 'audit', $path),

@@ -1,4 +1,6 @@
-import { datePickerValue, formatPickerValue } from './hrm-date-picker.js?v=3';
+import { initializeEmploymentFields, reviewField } from './hrm-employee-form.js?v=1';
+import { datePickerValue, formatPickerValue } from './hrm-date-picker.js?v=4';
+import { initializeStatutoryPolicy } from './hrm-statutory.js?v=2';
 
 const recordViewCache = new Map();
 const actionDisclosureSelector = 'details:is([data-action-popup], [data-employee-actions])';
@@ -196,7 +198,73 @@ function revealActiveNavigation(scroller) {
     }
 }
 
+export function initializeSmtpProvider(provider, signal) {
+    if (provider) {
+        const { host, port, smtp_password: password } = provider.form.elements;
+        const hint = provider.form.querySelector('#smtp-provider-help');
+        const initialHint = 'Choose a provider to fill the server, port and encryption.';
+        const originalHost = host.value;
+        const originalPlaceholder = password.placeholder;
+        const updateServer = () => {
+            password.value = '';
+            password.required = !originalHost || host.value !== originalHost;
+            password.placeholder = password.required ? '' : originalPlaceholder;
+            hint.textContent = provider.selectedOptions[0].dataset.hint || initialHint;
+        };
+        provider.addEventListener('change', () => {
+            const preset = provider.selectedOptions[0].dataset;
+            host.value = preset.host || '';
+            port.value = preset.port || '587';
+            updateServer();
+        }, { signal });
+        host.addEventListener('change', () => {
+            provider.value = host.selectedOptions[0].dataset.provider || 'custom';
+            updateServer();
+        }, { signal });
+    }
+}
+
+export function initializePayRules(root, signal) {
+    for (const row of root.querySelectorAll('[data-rule-coverage]')) {
+        const basis = row.querySelector('select');
+        const coverage = row.dataset.ruleCoverage && basis.form.elements.namedItem(row.dataset.ruleCoverage);
+        const amount = row.querySelector('[data-rule-value]');
+        const name = row.querySelector('[name="deductions[other][name]"]');
+        const validate = () => {
+            const value = Number(amount.value);
+            amount.setCustomValidity(basis.value !== 'fixed' && value > 100 ? 'Enter a rate up to 100%.' : '');
+            if (name) name.required = !row.hidden && value > 0;
+        };
+        amount.addEventListener('input', validate, { signal });
+        const updateRule = () => {
+            const inherited = coverage && coverage.value === '' && coverage.selectedOptions[0]?.dataset.applies === 'yes';
+            row.hidden = Boolean(coverage && !inherited && coverage.value !== 'yes');
+            for (const field of row.querySelectorAll('input, select')) field.disabled = row.hidden;
+            validate();
+            row.querySelector('[data-rule-unit]').textContent = basis.value === 'fixed' ? 'Amount (INR)' : 'Rate (%)';
+        };
+        if (coverage) coverage.addEventListener('change', updateRule, { signal });
+        basis.addEventListener('change', updateRule, { signal });
+        basis.form.addEventListener('reset', () => queueMicrotask(updateRule), { signal });
+        updateRule();
+    }
+    for (const panel of root.querySelectorAll('.payroll-submission')) {
+        const state = panel.querySelector('[name="submission_state"]');
+        const reason = panel.querySelector('[name="approval_reason"]');
+        if (!state || !reason) continue;
+        const updateReason = () => {
+            reason.required = state.value === 'approved';
+            reason.disabled = !reason.required;
+            reason.closest('label').hidden = !reason.required;
+        };
+        state.addEventListener('change', updateReason, { signal });
+        state.form?.addEventListener('reset', () => queueMicrotask(updateReason), { signal });
+        updateReason();
+    }
+}
+
 export function initializeWorkspace(signal, activeHash = location.hash) {
+    initializeSmtpProvider(document.querySelector('[data-smtp-provider]'), signal);
     for (const toggle of document.querySelectorAll('[data-password-toggle]')) {
         const field = document.getElementById(toggle.getAttribute('aria-controls'));
         if (!field?.form) continue;
@@ -395,20 +463,9 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
         });
     }
     for (const form of document.querySelectorAll('[data-statutory-policy]')) {
-        const scheme = form.elements.namedItem('scheme');
-        const coverage = form.elements.namedItem('coverage');
-        const branch = form.querySelector('[data-statutory-branch]');
-        const contribution = form.querySelector('[data-statutory-contribution]');
-        const updateScope = () => {
-            branch.hidden = branch.disabled = scheme.value !== 'pt';
-            for (const field of branch.querySelectorAll('input, select')) field.required = !branch.hidden;
-            contribution.hidden = !['pf', 'esi'].includes(scheme.value) || coverage.value !== 'configured';
-            for (const field of contribution.querySelectorAll('input')) field.disabled = contribution.hidden;
-        };
-        scheme.addEventListener('change', updateScope, { signal });
-        coverage.addEventListener('change', updateScope, { signal });
-        updateScope();
+        initializeStatutoryPolicy(form, signal);
     }
+    initializePayRules(document, signal);
     document.querySelectorAll('[data-employee-profile]').forEach(initializeEmployeeProfileTabs);
     initializeActionPopups(signal);
     for (const form of document.querySelectorAll('[data-user-invitation]')) {
@@ -437,10 +494,18 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
     }
     const dialogOpeners = new WeakMap();
     const onboardingStepsByEditor = new WeakMap();
+    const editorTriggers = new Map();
+    const closeLabel = document.querySelector('meta[name="hrm-editor-close"]')?.content ?? 'Close';
+    // List and Cards often have separate triggers for the same record dialog.
+    for (const link of document.querySelectorAll('[data-hrm-shell] [data-editor-trigger][href^="#"]')) {
+        const id = link.getAttribute('href').slice(1);
+        if (!editorTriggers.has(id)) editorTriggers.set(id, []);
+        editorTriggers.get(id).push(link);
+    }
     for (const recordEditor of document.querySelectorAll('[data-hrm-shell] [data-record-editor]')) {
         if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') break;
-        const editorLinks = document.querySelectorAll('[data-hrm-shell] [data-editor-trigger][href="#' + CSS.escape(recordEditor.id) + '"]');
-        if (editorLinks.length === 0) continue;
+        const editorLinks = editorTriggers.get(recordEditor.id);
+        if (!editorLinks) continue;
         const editorDate = recordEditor.querySelector('input[data-record-editor-date]');
         const title = recordEditor.querySelector('h2');
         if (!title) continue;
@@ -454,7 +519,7 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
         drawer.setAttribute('aria-labelledby', title.id);
         close.type = 'button';
         close.className = 'quiet action-button';
-        close.textContent = document.querySelector('meta[name="hrm-editor-close"]')?.content ?? 'Close';
+        close.textContent = closeLabel;
         header.append(title, close);
         recordEditor.before(drawer);
         drawer.append(header, recordEditor);
@@ -503,6 +568,19 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
     }
 
     for (const form of document.querySelectorAll('[data-onboarding-wizard]')) {
+        const change = form.querySelector('[data-weekly-off-change]');
+        if (change) {
+            const weeklyOff = form.elements.namedItem('weekly_off_id');
+            const effective = form.elements.namedItem('weekly_off_effective_date');
+            const syncWeeklyOff = () => {
+                const changed = (weeklyOff.value || '0') !== change.dataset.original;
+                change.hidden = change.disabled = !changed;
+                effective.required = changed;
+            };
+            weeklyOff.addEventListener('change', syncWeeklyOff, { signal });
+            form.addEventListener('reset', () => queueMicrotask(syncWeeklyOff), { signal });
+            syncWeeklyOff();
+        }
         const steps = [...form.querySelectorAll('[data-onboarding-step]')];
         const progress = form.querySelector('.onboarding-steps');
         const markers = [...progress.querySelectorAll('.onboarding-step')];
@@ -513,18 +591,10 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
         const branch = form.querySelector('[data-onboarding-branch-field]');
         const email = form.elements.namedItem('email');
         const account = form.elements.namedItem('user_id');
-        const salary = form.elements.namedItem('monthly_salary');
-        const salaryMonth = form.elements.namedItem('salary_month');
-        if (salary && salaryMonth) {
-            const requireSalaryPair = () => {
-                salary.required = salaryMonth.value !== '';
-                salaryMonth.required = salary.value !== '';
-            };
-            salary.addEventListener('input', requireSalaryPair);
-            salaryMonth.addEventListener('input', requireSalaryPair);
-            salaryMonth.addEventListener('change', requireSalaryPair);
-            requireSalaryPair();
-        }
+        initializeEmploymentFields(form, signal);
+        const editing = form.dataset.onboardingWizard === 'edit';
+        const counter = form.querySelector('[data-onboarding-progress]');
+        next.classList.toggle('quiet', editing);
         let step = 0;
         const visitedSteps = new Set();
         const tasks = form.elements.namedItem('tasks');
@@ -569,21 +639,22 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
             });
             back.hidden = step === 0;
             next.hidden = step === steps.length - 1;
-            save.hidden = !next.hidden;
-            if (!save.hidden) {
+            save.hidden = !editing && !next.hidden;
+            counter.textContent = 'Step ' + (step + 1) + ' of ' + steps.length;
+            if (next.hidden) {
                 review.querySelector('[data-onboarding-name]').textContent = ['first_name', 'middle_name', 'last_name']
                     .map((field) => form.elements.namedItem(field).value.trim()).filter(Boolean).join(' ');
                 review.querySelector('[data-onboarding-branch]').textContent = branch.selectedOptions[0]?.text ?? '';
                 review.querySelectorAll('[data-review-extra]').forEach((row) => row.remove());
                 for (const field of form.querySelectorAll('label input, label select, label textarea')) {
-                    if (field.disabled || field.type === 'checkbox' || (field.type === 'radio' && !field.checked)
-                        || !field.value.trim() || ['first_name', 'middle_name', 'last_name', 'branch_id'].includes(field.name)) continue;
+                    const item = reviewField(field);
+                    if (!item) continue;
                     const row = document.createElement('div');
                     row.dataset.reviewExtra = '';
                     const label = document.createElement('dt');
-                    label.textContent = field.name === 'user_id' ? 'Linked account' : field.closest('label').firstChild.textContent.trim();
+                    label.textContent = item.label;
                     const value = document.createElement('dd');
-                    value.textContent = field.selectedOptions?.[0]?.text ?? field.value.trim();
+                    value.textContent = item.value;
                     if (field === tasks) {
                         value.textContent = [...checklist.querySelectorAll('input')]
                             .map((box) => (box.checked ? 'Complete — ' : 'Open — ') + box.value).join('\n');
@@ -595,7 +666,9 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
             if (focus) {
                 const heading = steps[step].querySelector('h3');
                 heading.tabIndex = -1;
-                heading.focus();
+                heading.focus({ preventScroll: true });
+                const dialog = form.closest('dialog');
+                if (dialog) dialog.scrollTop = 0;
             }
         };
         markers.forEach((marker, number) => {
@@ -618,8 +691,13 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
         });
         form.addEventListener('invalid', (event) => {
             const owner = steps.findIndex((panel) => panel.contains(event.target));
-            if (owner >= 0 && owner !== step && event.target === form.querySelector('input:invalid, select:invalid, textarea:invalid')) {
-                show(owner);
+            if (owner >= 0 && event.target === form.querySelector('input:invalid, select:invalid, textarea:invalid')) {
+                if (owner !== step) show(owner);
+                let group = event.target.closest('details');
+                while (group && form.contains(group)) {
+                    group.open = true;
+                    group = group.parentElement.closest('details');
+                }
             }
         }, true);
         progress.hidden = false;
@@ -652,11 +730,13 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
         const viewControls = list.querySelector('.org-view-controls');
         if (!viewControls) continue;
         const viewButtons = viewControls.querySelectorAll('[data-org-view]');
-        const rows = [...list.querySelectorAll('[data-org-record]')];
         const recordCards = list.querySelector('[data-record-cards]');
         const recordTable = list.querySelector('[data-record-table]');
         const filter = list.querySelector('[data-org-record-filter]');
         if (filter) {
+            const rows = Array.from(list.querySelectorAll('[data-org-record]'), (row) => ({
+                row, text: row.dataset.orgRecord.toLocaleLowerCase(), status: row.dataset.orgRecordStatus,
+            }));
             const input = filter.querySelector('input');
             const status = filter.querySelector('[data-org-status]');
             const activeCount = filter.querySelector('[data-active-filter-count]');
@@ -669,11 +749,12 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
                 activeCount.textContent = (activeCount.dataset.countTemplate ?? '%count% active').replace('%count%', String(activeFilters));
                 reset.hidden = !query && !status?.value;
                 let shown = 0;
-                for (const row of rows) {
-                    const textMatches = row.dataset.orgRecord.toLocaleLowerCase().includes(query);
-                    const statusMatches = !status?.value || row.dataset.orgRecordStatus === status.value;
-                    row.hidden = !textMatches || !statusMatches;
-                    if (!row.hidden) shown++;
+                const selectedStatus = status?.value;
+                for (const entry of rows) {
+                    const matches = (!selectedStatus || entry.status === selectedStatus) && entry.text.includes(query);
+                    const hidden = !matches;
+                    if (entry.row.hidden !== hidden) entry.row.hidden = hidden;
+                    if (matches) shown++;
                 }
                 resultCount.textContent = activeFilters ? `${shown} of ${rows.length}` : `${rows.length} ${rows.length === 1 ? 'record' : 'records'}`;
                 empty.hidden = shown !== 0;

@@ -6,11 +6,15 @@ use CodeIgniter\Router\RouteCollection;
 $routes->group('organization', ['filter' => 'session'], static function (RouteCollection $routes): void {
     $payroll = '\App\Modules\Payroll\Controllers\EmployeePayrollController::';
     $payslips = '\App\Modules\Payroll\Controllers\EmployeePayslipsController::';
+    $routes->get('(:num)/payroll/dashboard', '\App\Modules\Payroll\Controllers\PayrollWorkspaceController::dashboard/$1');
+    $routes->get('(:num)/payroll/settings', '\App\Modules\Payroll\Controllers\PayrollWorkspaceController::settings/$1');
+    $routes->get('(:num)/payroll/salaries', '\App\Modules\Payroll\Controllers\PayrollPreparationController::salaries/$1');
     $routes->get('(:num)/payroll/preparation', '\App\Modules\Payroll\Controllers\PayrollPreparationController::index/$1');
     $drafts = '\App\Modules\Payroll\Controllers\PayrollDraftRunController::';
     $routes->get('(:num)/payroll/drafts', $drafts . 'index/$1');
     $routes->post('(:num)/payroll/drafts', $drafts . 'capture/$1');
     $routes->get('(:num)/payroll/drafts/(:num)', $drafts . 'detail/$1/$2');
+    $routes->post('(:num)/payroll/drafts/(:num)/remove', $drafts . 'remove/$1/$2');
     $sheet = '\App\Modules\Payroll\Controllers\PayrollAttendanceController::';
     $line = '\App\Modules\Payroll\Controllers\PayrollAttendanceLineController::';
     $routes->get('(:num)/payroll/drafts/(:num)/attendance', $sheet . 'index/$1/$2');
@@ -35,6 +39,7 @@ $routes->group('organization', ['filter' => 'session'], static function (RouteCo
     $statutory = '\App\Modules\Payroll\Controllers\PayrollStatutoryController::';
     $routes->get('(:num)/payroll/statutory', $statutory . 'index/$1');
     $routes->post('(:num)/payroll/statutory', $statutory . 'propose/$1');
+    $routes->post('(:num)/payroll/statutory/defaults', $statutory . 'defaults/$1');
     $routes->get('(:num)/payroll/statutory/(:num)', $statutory . 'detail/$1/$2');
     $routes->post('(:num)/payroll/statutory/(:num)', $statutory . 'decide/$1/$2');
     $reconciliation = '\App\Modules\Payroll\Controllers\PayrollStatutoryReconciliationController::';
@@ -78,6 +83,7 @@ $routes->group('organization', ['filter' => 'session'], static function (RouteCo
     $routes->get('(:num)/payroll/final/(:num)/payslip/(:num)', '\App\Modules\Payroll\Controllers\GeneratedPayslipController::organization/$1/$2/$3');
     $routes->get('(:num)/employees/(:num)/payroll', $payroll . 'index/$1/$2');
     $routes->post('(:num)/employees/(:num)/payroll', $payroll . 'save/$1/$2');
+    $routes->post('(:num)/employees/(:num)/payroll/statutory', $payroll . 'statutory/$1/$2');
     $routes->post('(:num)/employees/(:num)/advance-records', '\App\Modules\Payroll\Controllers\EmployeeAdvanceController::save/$1/$2');
     $routes->get('(:num)/employees/(:num)/payslips', $payslips . 'index/$1/$2');
     $routes->post('(:num)/employees/(:num)/payslips', $payslips . 'save/$1/$2');

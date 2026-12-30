@@ -57,6 +57,19 @@ $halfRounding = $calculator->calculate([
     ),
 ], $reconMonth, 'INR');
 check($halfRounding['totals']['gross'] === 3, 'An exact half-minor-unit per component is rounded up before summing');
+$withMonthly = $person;
+$withMonthly['salary']['profile']['deductions']['other'] = ['basis' => 'gross', 'value' => 100, 'name' => 'Canteen'];
+$allocated = (new App\Modules\Payroll\Services\PayrollAttendanceDays())->allocation(
+    $reconMonth, false, ['mode' => 'include', 'fill' => 'outside', 'days' => array_fill(1, 15, 'paid')],
+);
+$monthly = $calculator->calculate([$reconCandidate => $withMonthly], [$reconCandidate => $allocated], $reconMonth, 'INR');
+$monthlyRow = $monthly['rows'][$reconCandidate];
+$monthlyLines = array_values(array_filter($monthlyRow['lines'], static fn ($line) => ($line['sourceType'] ?? '') === 'salary_deduction'));
+check(count($monthlyLines) === 1 && $monthlyLines[0]['amount'] === intdiv($monthlyRow['totals']['gross'] + 50, 100)
+    && $monthlyRow['state'] === 'calculated', 'Other deduction uses earned gross once, excluding reimbursements');
+$withMonthly['salary']['profile']['deductions']['other'] = ['basis' => 'fixed', 'value' => 99999999, 'name' => 'Canteen'];
+check($calculator->calculate([$reconCandidate => $withMonthly], [$reconCandidate => $allocated], $reconMonth, 'INR')['counts']['blocked'] === 1,
+    'Recurring deduction cannot overdraw the employee balance');
 $missingSalary = $calculator->calculate([$reconCandidate => ['salary' => null] + $person], [$reconCandidate => $dayProof], $reconMonth, 'INR');
 check($missingSalary['rows'][$reconCandidate]['state'] === 'blocked', 'A payable employee requires an effective salary structure');
 $pending = $person;
@@ -102,13 +115,31 @@ $request->setMethod('POST');
 $request->setGlobal('post', ['source_hash' => $fingerprint, 'reason' => 'Synthetic earnings reconciliation']);
 $request->setHeader('X-HRM-Form', '1');
 $calculationAjax = $formFilter->after($request, $calcController->save($company, $calcDraftId));
+$savedLocation = json_decode($calculationAjax->getBody(), true)['location'];
+$request->setGlobal('post', ['source_hash' => $fingerprint, 'reason' => 'Synthetic earnings reconciliation', 'next' => 'review']);
+$forwardAjax = $formFilter->after($request, $calcController->save($company, $calcDraftId));
 $request->removeHeader('X-HRM-Form');
 $savedCalculation = $calcModel->forSources($attendanceScope, $calcDraftId, $calcPreview['attendanceId'], $calcPreview['formula']);
 $calcId = (int) $savedCalculation['id'];
-check(json_decode($calculationAjax->getBody(), true)['location'] === site_url("organization/$company/payroll/drafts/$calcDraftId/calculation/$calcId")
+check(json_decode($forwardAjax->getBody(), true)['location'] === site_url("organization/$company/payroll/drafts/$calcDraftId/calculation/$calcId/statutory"),
+    'Save and review opens statutory amounts for the same calculation');
+check($savedLocation === site_url("organization/$company/payroll/drafts/$calcDraftId/calculation/$calcId")
     && $calcService->save($attendanceScope, $calcDraftId, $reconActor, $fingerprint, 'Retry of the same input versions', $testNow) === $calcId
     && count($calcModel->history($attendanceScope, $calcDraftId, 0)) === 1,
     'Saving with the same draft, attendance lock and formula is idempotent');
+
+$guideService = new App\Modules\Payroll\Services\PayrollWorkflow($db);
+$payPeriod = substr($calcPreview['month'], 0, 7);
+$progress = $guideService->progress($draftCompany, ['employees', 'payroll_inputs', 'attendance', 'leave'], $payPeriod);
+check((int) $progress['calculation'] === $calcId, 'The guide finds the calculation for the current draft and attendance lock');
+$summaryService = new App\Modules\Payroll\Services\PayrollPaySummary($db);
+$payReport = $summaryService->report($attendanceScope, $calcPreview['month'], $progress, null, '');
+check(isset($payReport['counts']['Before statutory']) && ! isset($payReport['counts']['Net pay'])
+    && in_array('27051.07', array_column(array_column($payReport['collection']['rows'], 'cells'), 6), true),
+    'A saved calculation reports the original pre-statutory balance without projecting net pay');
+check($summaryService->report($attendanceScope, $calcPreview['month'], $progress, null, 'no-match-synthetic-payroll')['collection']['rows'] === [],
+    'Payroll summary totals and rows honor the employee search');
+unset($progress, $payReport, $guideService, $summaryService);
 
 $scheduledPlans = new App\Modules\Employees\Models\EmployeeDeductionPlanModel($db);
 $planService = new App\Modules\Employees\Services\EmployeeDeductionPlan($db);

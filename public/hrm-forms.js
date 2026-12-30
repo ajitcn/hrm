@@ -1,9 +1,6 @@
-import { initializeWorkspace } from './hrm.js?v=64';
-import { initializeDatePickers } from './hrm-date-picker.js?v=3';
+import { initializeWorkspace, initializePayRules } from './hrm.js?v=74';
+import { initializeDatePickers } from './hrm-date-picker.js?v=4';
 import { attachAttendanceLocation } from './hrm-attendance-location.js?v=4';
-import { initializeAttendanceMaps } from './hrm-attendance-map.js?v=28';
-import { initializeAttendancePinLinks } from './hrm-attendance-pin-links.js';
-import { connectAttendanceRadiusTest } from './hrm-attendance-radius-test.js';
 import { initializeOrganizationSettings } from './hrm-organization-settings.js?v=3';
 import { initializePerformance } from './hrm-performance.js?v=4';
 
@@ -20,18 +17,117 @@ let postQueue = Promise.resolve();
 let displayedPage = new URL(location.href);
 const privateRecordViews = new WeakMap();
 
+function initializePayEditor(signal) {
+    const dialog = document.querySelector('[data-pay-editor]');
+    if (!dialog) return;
+    const panel = dialog.querySelector('section');
+    const title = dialog.querySelector('h2');
+    let session;
+    const clear = () => {
+        session?.abort();
+        panel.replaceChildren();
+    };
+    signal.addEventListener('abort', clear, { once: true });
+    dialog.querySelector('header button').addEventListener('click', () => dialog.close(), { signal });
+    dialog.addEventListener('close', clear, { signal });
+
+    // Menus can be repositioned outside the table when opened.
+    document.addEventListener('click', async (event) => {
+        const link = event.target.closest('a[href]');
+        if (!link || event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        const url = new URL(link.href);
+        if (!inWorkspace(url) || !/\/(?:employees\/(?:\d+\/payroll|onboarding\/\d+)|payroll\/(?:statutory|inputs))$/.test(url.pathname)
+            || !/^#(?:edit-salary-structure|salary-structure|statutory-\d+|statutory-defaults|starting-salary|new-payroll-input)$/.test(url.hash)) return;
+        event.preventDefault();
+        const popup = link.closest('[popover]');
+        if (popup?.matches(':popover-open')) popup.hidePopover();
+        const disclosure = link.closest('details');
+        if (disclosure) disclosure.open = false;
+        clear();
+        session = new AbortController();
+        const local = session.signal;
+        title.textContent = link.textContent.trim();
+        panel.textContent = 'Loading salary settings…';
+        dialog.showModal();
+        try {
+            const response = await fetch(url, { signal: local, mode: 'same-origin', cache: 'no-store', redirect: 'error' });
+            if (!response.ok) throw new Error();
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            if (local.aborted) return;
+            const shell = page.querySelector(shellSelector);
+            if (!shell || shell.dataset.workspaceScope !== document.querySelector(shellSelector).dataset.workspaceScope) throw new Error();
+            const source = shell.querySelector(url.hash + '[data-record-editor]');
+            const form = source?.querySelector('form[method="post" i]');
+            if (!source || !form) {
+                panel.textContent = source?.querySelector('p')?.textContent || 'This salary cannot be edited here. Check the effective month, payroll lock and access.';
+                return;
+            }
+            const profile = form.elements.namedItem('correction_profile');
+            if (profile && url.hash === '#edit-salary-structure') {
+                const expected = url.searchParams.get('profile');
+                if (expected && profile.value !== expected) {
+                    panel.textContent = 'Only the latest salary structure can be corrected. Choose its effective month or revise salary.';
+                    return;
+                }
+            }
+            if (url.hash === '#new-payroll-input') {
+                const employee = form.elements.namedItem('employee_id');
+                employee.value = url.searchParams.get('employee_id');
+                if (!employee.value) {
+                    panel.textContent = 'This employee is unavailable for a payroll adjustment.';
+                    return;
+                }
+                form.dataset.payAdjustment = 'true';
+            }
+            form.querySelector('[data-record-editor-close]')?.addEventListener('click', () => dialog.close(), { signal: local });
+            const heading = source.querySelector('h2');
+            title.textContent = heading?.textContent || title.textContent;
+            heading?.remove();
+            form.dataset.payReturn = url.pathname;
+            panel.replaceChildren(...source.childNodes);
+            initializePayRules(panel, local);
+            initializeDatePickers(local, panel);
+        } catch {
+            if (!local.aborted) panel.textContent = 'Unable to load this salary. Check your access and try again.';
+        }
+    }, { signal });
+}
+
 function mountWorkspace(hash = location.hash) {
     workspace?.abort();
     workspace = new AbortController();
     initializeWorkspace(workspace.signal, hash);
     initializeDatePickers(workspace.signal);
+    initializePayEditor(workspace.signal);
     initializePerformance(workspace.signal);
     initializePrivateRecordViews(workspace.signal);
     initializeOrganizationSettings(workspace.signal);
-    initializeAttendanceMaps(workspace.signal, searchAttendanceMap);
-    initializeAttendancePinLinks(workspace.signal);
-    for (const editor of document.querySelectorAll('[data-attendance-radius-test]')) {
-        connectAttendanceRadiusTest(editor, testAttendanceRadius, workspace.signal);
+    if (document.querySelector('[data-attendance-map], [data-location-pin-editor], [data-attendance-radius-test], [data-attendance-radius-presets]')) {
+        mountLocationTools(workspace.signal);
+    }
+}
+
+async function mountLocationTools(signal) {
+    try {
+        const [maps, pins, radius] = await Promise.all([
+            import('./hrm-attendance-map.js?v=28'),
+            import('./hrm-attendance-pin-links.js'),
+            import('./hrm-attendance-radius-test.js'),
+        ]);
+        // A filter or form submission may already have replaced this workspace.
+        if (signal.aborted) return;
+        maps.initializeAttendanceMaps(signal, searchAttendanceMap);
+        pins.initializeAttendancePinLinks(signal);
+        for (const editor of document.querySelectorAll('[data-attendance-radius-test]')) {
+            radius.connectAttendanceRadiusTest(editor, testAttendanceRadius, signal);
+        }
+    } catch {
+        if (signal.aborted) return;
+        for (const message of document.querySelectorAll('[data-attendance-map-status]')) {
+            message.hidden = false;
+            message.textContent = 'Map tools unavailable. Reload to retry or enter coordinates manually.';
+        }
+        for (const panel of document.querySelectorAll('[data-attendance-map-coordinates]')) panel.open = true;
     }
 }
 
@@ -46,7 +142,7 @@ function inWorkspace(url, shell = document.querySelector(shellSelector)) {
 }
 
 function updateToken(token) {
-    if (!token) return;
+    if (!token || token === tokenMeta.content) return;
     tokenMeta.content = token;
     document.querySelectorAll(`input[type="hidden"][name="${CSS.escape(tokenField)}"]`).forEach((field) => {
         field.value = token;
@@ -67,6 +163,7 @@ function submission(form, submitter) {
 
     const data = new FormData(form, submitter ?? undefined);
     const encoding = (attribute('enctype') || 'application/x-www-form-urlencoded').toLowerCase();
+    if (method === 'POST' && encoding === 'multipart/form-data') return { url, method, body: data };
     const params = new URLSearchParams();
     for (const [key, value] of data) {
         params.append(key, typeof value === 'string' ? value : value.name);
@@ -75,7 +172,6 @@ function submission(form, submitter) {
         url.search = params.toString();
         return { url, method };
     }
-    if (encoding === 'multipart/form-data') return { url, method, body: data };
     if (encoding === 'application/x-www-form-urlencoded') return { url, method, body: params };
     return null;
 }
@@ -233,15 +329,25 @@ async function requestPage(request, form) {
     if (typeof redirect !== 'string' || !redirect) throw new Error(feedbackMessages.noPage);
     const destination = new URL(redirect, url);
     if (destination.origin !== location.origin) throw new Error(feedbackMessages.wrongDestination);
+    // Consume the existing CI redirect notice on the filtered list, retaining the employee context.
+    const savedAdjustment = form.dataset.payAdjustment && destination.pathname.startsWith(form.dataset.payReturn + '/')
+        && /^\d+$/.test(destination.pathname.slice(form.dataset.payReturn.length + 1));
+    if (form.closest('[data-pay-editor]') && (destination.pathname === form.dataset.payReturn || savedAdjustment)) {
+        request.redirectHash = '';
+        return fetch(displayedPage, options);
+    }
     request.redirectHash = destination.hash;
     if (destination.pathname === displayedPage.pathname && !destination.search && !destination.hash) {
-        const search = document.querySelector('[data-record-search]');
-        if (search && new URL(search.action).pathname === destination.pathname) {
-            // Keep the applied search after saving, even if the filter panel has unsubmitted edits.
-            for (const name of ['q', 'status', 'view']) {
-                const value = displayedPage.searchParams.get(name);
-                if (value && search.elements.namedItem(name)) destination.searchParams.set(name, value);
+        for (const search of document.querySelectorAll('form[data-record-search]')) {
+            if (new URL(search.getAttribute('action') || location.href, document.baseURI).pathname !== destination.pathname) continue;
+            // Only carry applied values for this page's filters, ignoring unsaved edits and unrelated URL parameters.
+            const filters = new Set(Array.from(search.elements, (field) => field.name));
+            for (const [name, value] of displayedPage.searchParams) {
+                if (name && name !== tokenField && name !== 'page' && filters.has(name)) {
+                    destination.searchParams.append(name, value);
+                }
             }
+            break;
         }
     }
     const page = await fetch(destination, options);

@@ -1,0 +1,31 @@
+{
+    "pf": [
+        {
+            "from": "2026-04", "through": "2026-08",
+            "employee_rate": "12", "employer_rate": "12", "wage_limit": "15000",
+            "source_reference": "EPFO Annual Report 2023-24, sections 2.5 and 5.1–5.3; Ministry of Labour and Employment, S.O. 2702(E), 2026.",
+            "terms": "Standard capped PF on eligible statutory wages. Employer rate includes the applicable pension share. Reconcile pension allocation, EDLI and administrative charges separately. Check membership, higher-wage options, reduced-rate establishments and rounding before approval."
+        },
+        {
+            "from": "2026-10", "through": "2027-03",
+            "employee_rate": "12", "employer_rate": "12", "wage_limit": "25000",
+            "source_reference": "EPFO Annual Report 2023-24, sections 5.1–5.3; Ministry of Labour and Employment, EPFO ceiling revision effective 17-09-2026, PIB releases 2310973 and 2314111.",
+            "terms": "Standard capped PF on eligible statutory wages. Employer rate includes the applicable pension share. Reconcile pension allocation, EDLI and administrative charges separately. Check membership, higher-wage options, reduced-rate establishments and rounding before approval."
+        }
+    ],
+    "esi": [
+        {
+            "from": "2026-04", "through": "2027-03",
+            "employee_rate": "0.75", "employer_rate": "3.25",
+            "source_reference": "ESIC, ESIC Contributions (section 6); Ministry of Labour and Employment, FAQs on the Labour Codes, March 2026, question 12.",
+            "terms": "Standard monthly coverage threshold INR 21,000. Check special eligibility categories and continuing coverage through the contribution period. Calculate on applicable ESI wages without capping at the eligibility threshold. Verify daily-wage exemptions for the employee share and applicable rounding separately."
+        }
+    ],
+    "tds": [
+        {
+            "from": "2026-04", "through": "2027-03",
+            "source_reference": "Income-tax Act, 2025, section 392(1), as amended by Finance Act 2026. Tax year 2026–27.",
+            "terms": "Reconcile salary withholding individually using estimated annual taxable salary and the applicable tax regime. Check declarations, previous employment, deductions, rebates, surcharge, cess and tax already withheld. Recalculate the remaining withholding when estimates change."
+        }
+    ]
+}

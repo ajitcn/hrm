@@ -40,6 +40,19 @@ final class MastersController extends OrganizationController
         $sections = (new CatalogPresenter())->prepare($records->catalog($scope, $selected), $kinds, $search);
         $canCreate = ModuleActionAccess::allows($permissions, 'masters', 'create');
         $canUpdate = ModuleActionAccess::allows($permissions, 'masters', 'update');
+        $companyAccess = \App\Modules\Access\Services\AdminAccess::organizationAccess((int) auth()->id(), $org)['company'];
+        if ($canUpdate && array_diff(['leave', 'leave_manage'], $companyAccess) === []) {
+            foreach ($sections as $index => $panel) {
+                if ($panel['kind'] === 'leave') {
+                    foreach ($panel['rows'] as $offset => $row) {
+                        $sections[$index]['rows'][$offset]['actions'][] = [
+                            'label' => 'Configure leave rules', 'icon' => 'calendar',
+                            'href' => site_url("organization/$id/leave/policies") . '?policy=' . (int) $row['item']['id'],
+                        ];
+                    }
+                }
+            }
+        }
         if (! $canUpdate) {
             foreach ($sections as &$panel) {
                 $panel['readOnly'] = true;

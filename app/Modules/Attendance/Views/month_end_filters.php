@@ -12,7 +12,7 @@
             </select>
         </label>
         <?php if ($monthReport['view'] !== 'history'): ?>
-            <label><?= esc(workspace_text('Employee')) ?><input type="search" name="q" maxlength="120" value="<?= esc($monthReport['search']['q'], 'attr') ?>"></label>
+            <label><?= esc(workspace_text('Employee')) ?><input type="search" name="q" placeholder="Name or employee number" maxlength="120" value="<?= esc($monthReport['search']['q'], 'attr') ?>"></label>
         <?php endif ?>
         <?php if ($monthReport['view'] === 'exceptions'): ?>
             <label><?= esc(workspace_text('Issue')) ?>

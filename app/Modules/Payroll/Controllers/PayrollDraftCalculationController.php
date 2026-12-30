@@ -54,6 +54,9 @@ final class PayrollDraftCalculationController extends PayrollOrganizationControl
         $calculation = $presenter->workspace($draft, $filters, $preview, $history, $saved, $block);
         if ($preview !== null && $calculation['primary'] !== null) {
             $calculation['capture'] = ['source_hash' => $service->fingerprint($preview)];
+            if ($calculation['hasBalance'] && $this->reviewPath($org) !== null) {
+                $calculation['capture']['next'] = 'review';
+            }
         }
         $statutory = $preview === null ? null : $this->statutory($scope, $org, $draft, $preview, true);
         return $this->calculationPage(compact('org', 'permissions', 'calculation', 'statutory'), $companyId, $draftId, $draft['month_start']);
@@ -62,7 +65,7 @@ final class PayrollDraftCalculationController extends PayrollOrganizationControl
     public function save(int $companyId, int $draftId)
     {
         try {
-            [, $scope] = $this->payrollAttendanceAccess($companyId);
+            [$org, $scope] = $this->payrollAttendanceAccess($companyId);
         } catch (DomainException) {
             return $this->denied();
         }
@@ -71,7 +74,9 @@ final class PayrollDraftCalculationController extends PayrollOrganizationControl
             $id = (new PayrollDraftCalculations(db_connect()))->save(
                 $scope, $draftId, (int) auth()->id(), $this->input('source_hash'), $this->input('reason'), new DateTimeImmutable(),
             );
-            return redirect()->to("$target/$id")->with('admin_notice', 'Draft payroll calculation saved.');
+            $review = $this->input('next') === 'review' ? $this->reviewPath($org) : null;
+            $destination = $review === null ? "$target/$id" : "$target/$id/$review";
+            return redirect()->to($destination)->with('admin_notice', 'Draft payroll calculation saved.');
         } catch (DomainException $error) {
             return redirect()->to($target)->with('admin_error', $error->getMessage());
         } catch (DatabaseException $error) {
@@ -102,9 +107,10 @@ final class PayrollDraftCalculationController extends PayrollOrganizationControl
         $presenter = new PayrollDraftCalculationPresenter($companyId, $draftId);
         $filters = $presenter->filters($this->request->getGet(), true);
         $calculation = $presenter->workspace($draft, $filters, $preview, [], null, null, $record);
-        if ($calculation['hasBalance'] && PayrollStatutoryPolicies::supports($org) && (new PayrollStatutoryReconciliationModel($db))->ready()) {
+        $review = $calculation['hasBalance'] ? $this->reviewPath($org) : null;
+        if ($review === 'statutory') {
             $calculation['reconciliationUrl'] = site_url("organization/$companyId/payroll/drafts/$draftId/calculation/$id/statutory");
-        } elseif ($calculation['hasBalance'] && BangladeshPayroll::supports($org) && $db->tableExists('hr_payroll_bd_workpapers')) {
+        } elseif ($review === 'bangladesh') {
             $calculation['bangladeshUrl'] = site_url("organization/$companyId/payroll/drafts/$draftId/calculation/$id/bangladesh");
         }
         $statutory = $this->statutory($scope, $org, $draft, $preview, false);
@@ -152,6 +158,15 @@ final class PayrollDraftCalculationController extends PayrollOrganizationControl
                 'statutory' => $calculation['reconciliationUrl'] ?? $calculation['bangladeshUrl'] ?? null,
             ]),
         ]);
+    }
+
+    private function reviewPath(array $org): ?string
+    {
+        $db = db_connect();
+        if (PayrollStatutoryPolicies::supports($org) && (new PayrollStatutoryReconciliationModel($db))->ready()) {
+            return 'statutory';
+        }
+        return BangladeshPayroll::supports($org) && $db->tableExists('hr_payroll_bd_workpapers') ? 'bangladesh' : null;
     }
 
     private function unavailable()

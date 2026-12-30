@@ -7,10 +7,12 @@ use App\Modules\Employees\Models\EmployeeDirectoryModel;
 use App\Modules\Employees\Services\EmployeeActionsPresenter;
 use App\Modules\Employees\Services\EmployeeDirectoryPresenter;
 use App\Modules\Employees\Services\EmployeeManagement;
+use App\Modules\Employees\Services\EmployeeOnboardingSalary;
 use App\Modules\Employees\Services\EmployeePhoto;
 use App\Modules\Leave\Services\EmployeeLeaveProfilePresenter;
 use App\Modules\Leave\Services\OpeningLeave;
 use App\Modules\Organizations\Services\Administration;
+use App\Modules\Payroll\Models\PayrollFinalEmployeeModel;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use DomainException;
 
@@ -38,7 +40,11 @@ final class EmployeeDetailsController extends EmployeeRecordController
         $data = $this->directoryData($org, $scope, $permissions, $employeeBranches)
             + (new EmployeeDirectoryModel())->detailsFor(
                 $authorizedEmployee, $isDraft, $currency, $fullAdministration && in_array('employee_documents', $permissions, true),
+                (new \DateTimeImmutable('now', new \DateTimeZone($org['timezone'])))->format('Y-m-d'),
             );
+        if (! $isDraft && $fullAdministration && $authorizedEmployee['active']) {
+            $data['lastLockedMonth'] = (new PayrollFinalEmployeeModel())->lastLockedMonth($authorizedEmployee);
+        }
         $page = (new EmployeeDirectoryPresenter())->prepare($data, $directoryPath, record: compact('id', 'isDraft', 'path'));
         $employee = $page['directory'][0] ?? null;
         if ($employee === null) {
@@ -62,8 +68,34 @@ final class EmployeeDetailsController extends EmployeeRecordController
                 'label' => 'Edit opening leave', 'onboardingStep' => 'attendance', 'quiet' => true, 'compact' => true,
             ] + $editAction;
         }
+        $startingSalaryEditor = null;
+        if ($isDraft && $page['formData']['canEnterSalary']) {
+            $startingSalaryEditor = [
+                'label' => $employee['startingSalary'] === [] ? 'Add starting salary' : 'Edit starting salary',
+                'href' => '#starting-salary', 'icon' => 'deduction', 'editor' => true,
+                'version' => EmployeeOnboardingSalary::version($data['startingSalary'] ?? null),
+            ];
+            array_unshift($actionGroups['Payroll'], $startingSalaryEditor);
+        }
+        if (isset($actionGroups['Payroll'][0]) && ($startingSalaryEditor !== null || ! $isDraft)) {
+            $employee['salaryAction'] = $actionGroups['Payroll'][0] + ['quiet' => true, 'compact' => true];
+        }
         $actionGroups = array_filter($actionGroups);
-        $invitation = $isDraft ? session()->getFlashdata('employee_record_invitation') : null;
+        $setupEditors = [];
+        if ($isDraft && $fullAdministration) {
+            $setupEditors[] = ['id' => 'complete-setup', 'title' => 'Complete setup without login', 'destination' => ''];
+            foreach ($actionGroups as $links) {
+                foreach ($links as $link) {
+                    if (isset($link['destination'])) {
+                        $setupEditors[] = [
+                            'id' => substr($link['href'], 1), 'title' => $link['label'],
+                            'destination' => $link['destination'],
+                        ];
+                    }
+                }
+            }
+        }
+        $invitation = session()->getFlashdata('employee_record_invitation');
         $invitationCode = ($invitation['path'] ?? null) === $path ? $invitation['code'] : null;
 
         return $this->employeePage([
@@ -75,9 +107,13 @@ final class EmployeeDetailsController extends EmployeeRecordController
             'record' => $employee,
             'formData' => $page['formData'],
             'actionGroups' => $actionGroups,
+            'startingSalaryEditor' => $startingSalaryEditor,
             'editAction' => $editAction,
             'invitationCode' => $invitationCode,
-            'canCancelInvitation' => $isDraft && $employee['pending'] && $page['canInvite'],
+            'canCompleteSetup' => $isDraft && $fullAdministration,
+            'setupEditors' => $setupEditors,
+            'canCancelInvitation' => $employee['pending'] && $page['canInvite'],
+            'cancelAction' => $isDraft ? 'cancel-invitation' : 'cancel-login',
             'photoUrl' => $hasPhoto ? site_url($path . '/photo/image') : base_url(EmployeePhoto::DEFAULT_IMAGE),
             'hasPhoto' => $hasPhoto,
         ], 'employee_details');
@@ -96,8 +132,8 @@ final class EmployeeDetailsController extends EmployeeRecordController
         $path = $this->path($companyId, $id, $isDraft);
         $redirect = redirect()->to(site_url($path));
         $input = $this->request->getPost();
-        $actions = $isDraft ? ['edit-draft', 'schedule-draft', 'invite', 'cancel-invitation']
-            : ['', 'schedule', 'salary-details', 'deduction-plan', 'cancel-deduction'];
+        $actions = $isDraft ? ['edit-draft', 'schedule-draft', 'invite', 'cancel-invitation', 'starting-salary', 'complete-setup']
+            : ['', 'schedule', 'salary-details', 'deduction-plan', 'cancel-deduction', 'invite-login', 'cancel-login'];
         if (! in_array($input['action'] ?? '', $actions, true)) {
             return $redirect->with('admin_error', 'Select an action for this employee.');
         }
@@ -109,6 +145,14 @@ final class EmployeeDetailsController extends EmployeeRecordController
         try {
             $db = db_connect();
             $actor = (int) auth()->id();
+            if (($input['action'] ?? '') === 'complete-setup') {
+                $actions = new EmployeeActionsPresenter();
+                $destination = $actions->setupDestination($input['destination'] ?? '', $permissions);
+                $employeeId = (new Administration($db))->completeWithoutLogin($actor, $scope, $id);
+                $next = $actions->sectionPath("organization/$companyId", $employeeId, $destination);
+                return redirect()->to(site_url($next))
+                    ->with('admin_notice', 'Full employee record ready. No sign-in access was granted.');
+            }
             $access = AdminAccess::organizationAccess($actor, $org);
             $result = (new EmployeeManagement($db, $input, $employeeBranches, $access))->save(new Administration($db), $actor, $scope, $permissions);
             if (isset($result['invite_code'])) {

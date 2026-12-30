@@ -12,6 +12,11 @@ final class PageHelpCatalog
 
     // Paths use :id for records and org for an organization workspace.
     public const GUIDES = [
+        'account/email' => ['Change email', [
+            'Check the account' => 'Confirm that the current address belongs to the account you want to update. The change affects every organization using this login.',
+            'Confirm the new address' => 'Enter the new email twice and provide your current password.',
+            'Check sign-in' => 'Save the change, then use your new email and existing password on other devices.',
+        ]],
         'account/password' => ['Change password', [
             'Verify your account' => 'Enter your current password.',
             'Choose a new password' => 'Use at least 12 characters and repeat it in the confirmation field.',
@@ -48,6 +53,11 @@ final class PageHelpCatalog
             'Choose the intended account' => 'Review administrators and pending invitations before adding another grant.',
             'Set the access scope' => 'Choose the organization and role when granting organization access. Confirm the email before sending an invitation.',
             'Review existing access' => 'Use the record actions to maintain grants and invitations. Check Audit history for changes.',
+        ]],
+        'admin/delivery/smtp' => ['Email & SMTP', [
+            'Set up your sender' => 'Enter your provider credentials and verified sender. Leave both delivery options off for the first test.',
+            'Test delivery' => 'Save, then send a test email to your account. Check your inbox before enabling invitations.',
+            'Choose messages' => 'Edit SMTP to enable invitations or announcement notifications. Announcements also require tenant email delivery, employee consent and the delivery command.',
         ]],
         'admin/delivery' => ['Tenant delivery', [
             'Select the tenant' => 'Open the record and review current delivery settings, enabled capabilities and any issues shown.',
@@ -112,7 +122,7 @@ final class PageHelpCatalog
         ]],
         'org/masters/weekly-off' => ['Weekly off patterns', [
             'Add a pattern' => 'Choose the same days each week, or select Every Sunday + 2nd and 4th Saturdays.',
-            'Assign the Saturday and Sunday pattern' => 'Open the selected employee’s Work schedule, choose the pattern, and save with an effective date. Repeat for each employee who uses it.',
+            'Assign the Saturday and Sunday pattern' => 'In Add or Edit employee, choose Attendance & Leaves → Weekly off. When changing an existing employee’s pattern, select an effective date after the latest scheduled change.',
             'Check the schedule' => 'The first, third, and any fifth Saturday remain working days under this pattern. Check the employee’s dated assignment and the Attendance Register.',
         ]],
         'org/masters/attendance-policies|org/masters/leave-policies' => ['Attendance and leave policies', [
@@ -126,7 +136,9 @@ final class PageHelpCatalog
             'Open the right employee action' => 'Select the employee name for a quick view. To open the full employee record, choose More actions or View profile in the three-dot menu. Use the available account setup action for employees who still need an invitation.',
         ]],
         'org/employees/onboarding/:id' => ['Employee onboarding', [
-            'Complete the employee record' => 'Use Edit to check personal details, joining information and monthly salary. Select a shift, weekly off pattern and policies under Attendance & Leaves.',
+            'Complete the employee record' => 'Use Edit to check personal and joining details. Select a shift, weekly off pattern and policies under Attendance & Leaves.',
+            'Set starting pay' => 'Under Payroll, choose Add starting salary or Edit starting salary. Save the monthly amount and effective month.',
+            'Work without an invitation' => 'Select an action such as Deduction plans directly under Payroll. If the employee is still a draft, choose Activate and continue to transfer the saved records and open that page. No invitation is sent.',
             'Review opening leave and tasks' => 'Adjust suggested opening days where needed, check the onboarding tasks and save after reviewing the steps.',
             'Set up access' => 'Use the available invitation action once the record is ready. Watch the status for acceptance or other setup still needed.',
         ]],
@@ -228,6 +240,7 @@ final class PageHelpCatalog
         'org/attendance' => ['Attendance and work reports', [
             'Choose the records to inspect' => 'Filter by date, branch, employee or report status where available.',
             'Review the work session' => 'Check Tap In, Tap Out, worked time and the employee’s work report.',
+            'Correct a session' => 'Use Resolve Tap Out for an open session or Correct times for a completed one. If there is a work report, open the three-dot menu. Submit the actual times and a reason for independent approval. View correction opens a pending request.',
             'Follow up on exceptions' => 'Use Daily status for a date, Attendance register for a range, or Attendance corrections for requested changes.',
         ]],
         'org/attendance/daily' => ['Daily attendance status', [
@@ -252,8 +265,10 @@ final class PageHelpCatalog
         ]],
         'org/attendance/month-end' => ['Attendance month-end', [
             'Select the branch and payroll month' => 'Check that the review covers the intended period and all relevant employees.',
-            'Resolve exceptions' => 'Check missing punches and pending corrections, leave and overtime before recording the review.',
-            'Record or reopen the review' => 'Use the available action with a reason. Recheck the status in Payroll preparation if attendance changes.',
+            'Identify the employee' => 'Check the number below the name. Open source shows only that employee’s sessions for the branch and work date. Use Show all employees in Filters to remove the employee selection.',
+            'Resolve missing Tap Out' => 'Choose Resolve Tap Out, check both actual times and submit a reason. Another authorized reviewer approves the correction. If one already exists, use View correction.',
+            'Review leave' => 'Open pending leave or cancellation requests. Leave and holidays do not close a recorded Tap In.',
+            'Record or reopen the review' => 'Use the available action with a reason. Recheck the status in Process Payroll if attendance changes.',
         ]],
         'org/attendance/location' => ['Branch attendance locations', [
             'Choose the branch' => 'Open the branch location editor and check its existing pin and radius.',
@@ -279,6 +294,11 @@ final class PageHelpCatalog
             'Find the request' => 'Use branch, employee, date or status filters where available.',
             'Check the dates and balance' => 'Review the leave type, duration, available days and the employee’s reason.',
             'Record the decision' => 'Approve or reject through the available review action. Check the result against the request and attendance as applicable.',
+        ]],
+        'org/leave/policies' => ['Assigned leave policies', [
+            'Choose the policy and date' => 'Create the policy in Leave policies and the active types in Leave setup. Choose a date and select Show rules.',
+            'Edit policy rules' => 'Override only the rules that differ from your defaults. Enter days per grant or month, and a cap when carrying days forward. Save with a reason.',
+            'Assign and verify' => 'Choose the policy in Attendance & Leaves or a dated work schedule. Check Employee balances after the scheduled leave job. Existing credits are preserved.',
         ]],
         'org/leave/setup' => ['Leave types and balances', [
             'Configure the leave type' => 'Set the leave type, applicable settings and the default amount to suggest on a new employee’s record.',
@@ -310,22 +330,49 @@ final class PageHelpCatalog
             'Set the routing' => 'Choose the eligible reviewer and any escalation settings displayed by the form.',
             'Confirm the expected queue' => 'Verify that a new request appears for the reviewer who should receive it.',
         ]],
-        'org/payroll/preparation' => ['Payroll preparation · Employee inputs', [
-            'Set the period and branch' => 'Choose Payroll month and select Apply month. To narrow down the employee list, open Filters, choose a branch or input status, and select Apply filters.',
-            'Resolve items that need attention' => 'Read Input checks for each employee. Use Open setup for onboarding records or Payroll profile for active employees to check salary and salary structure. Check Deduction history if that action is available.',
-            'Check the rest of the period' => 'Switch to Branch attendance if the tab is available. Open Setup guide for the links to one-time inputs and draft runs available to your account.',
+        'org/payroll/dashboard' => ['Payroll Dashboard', [
+            'Select the month' => 'Apply the payroll month to see input checks and the current processing stage.',
+            'Resolve issues' => 'Open a count to see matching employee records. Salary missing is part of Needs review.',
+            'Continue processing' => 'Use the primary action to resume payroll or open Payslips & Payments for previous runs.',
         ]],
-        'org/payroll/preparation@attendance' => ['Payroll preparation · Branch attendance', [
+        'org/payroll/settings' => ['Payroll Settings', [
+            'Choose a month' => 'Check the rates in effect. If a later version exists, the editor opens that version.',
+            'Edit PF, ESI & PT defaults' => 'Select coverage and enter fixed amounts or percentages. Check the effective month, give a reason and save. Capture a fresh draft before processing payroll.',
+            'Check exceptions' => 'Use Salary structures for individual pay and Statutory policies for branch PT slabs. Employer contributions do not reduce take-home pay.',
+            'Review coverage' => 'PF, ESI and PT defaults apply to new structures. Review existing employees separately.',
+            'Check payment setup' => 'Use Bank layouts to review approved file formats when available.',
+        ]],
+        'org/payroll/salaries' => ['Employee Salaries', [
+            'Open compensation' => 'Select a name to see effective pay, salary history, deductions and the available employee tools. Pending starters open onboarding.',
+            'Check saved totals' => 'Before statutory excludes taxes and contributions. Net pay is available only from a final run. A dash means no saved figure is available.',
+            'Choose a month' => 'Choose when the salary takes effect. Use Filters to find an employee by name, number, branch or status.',
+            'Set or revise pay' => 'Select Add salary structure or Revise salary from the employee actions. Enter the effective month and fixed components and save a reason. The components must total the monthly fixed pay.',
+            'Resolve a statutory warning' => 'Choose Edit statutory settings for the employee. Review PF, ESI and PT and save the decision with a reason. Capture a fresh payroll draft.',
+            'Process the month' => 'Return to Process Payroll. You only need a new salary version when pay changes.',
+        ]],
+        'org/payroll/preparation@summary' => ['Employee pay summary', [
+            'Check the period' => 'Use Filters to narrow the saved figures by employee or home branch. The total follows the filter.',
+            'Check payable time' => 'Payable days include paid time off. Unpaid days combine unpaid leave and absence.',
+            'Check the balance' => 'A draft shows the balance before statutory deductions. Net pay appears on submitted and locked runs. Check the status before using any amount.',
+        ]],
+        'org/payroll/preparation' => ['Process Payroll · Salaries', [
+            'Set the period and branch' => 'Choose Payroll month and select Apply month. To narrow down the employee list, open Filters, choose a branch or input status, and select Apply filters.',
+            'Link an employee login' => 'If Employee login not linked appears, choose View onboarding and check Account setup. An authorized user can create or manage the invitation. The employee must accept it to link their login. Saving salary or bank details does not link a login.',
+            'Resolve items that need attention' => 'Select an employee to check pay. Expand Components or Deduction breakdown for individual amounts. Use the three-dot menu to edit the salary structure where available.',
+            'Review attendance and adjustments' => 'Use Attendance for branch reviews. Use Adjustments for optional bonuses and deductions. Draft captures all branches together.',
+            'Calculate and approve' => 'For a completed month, choose Prepare payroll or resume the saved run. Choose how approved leave affects pay, resolve Exceptions and have another reviewer approve all eligible days. Then select Lock attendance & calculate. Save the preview, complete statutory checks and submit for separate approval before payment and payslip publication.',
+        ]],
+        'org/payroll/preparation@attendance' => ['Process Payroll · Attendance', [
             'Set the period and branch' => 'Choose Payroll month and select Apply month. Use Filters to select a single branch when you need to check whether its review is up to date.',
             'Check the latest review' => 'Use Open month-end on the branch’s row or card. Review outstanding corrections and exceptions before recording or updating the month-end review.',
-            'Return to Employee inputs' => 'Recheck the branch status here, then switch to Employee inputs to confirm salary readiness for the same month.',
+            'Review salaries' => 'Recheck the branch status here, then select Salaries to confirm salary readiness for the same month.',
         ]],
         'org/payroll/inputs|org/payroll/inputs/:id' => ['One-time payroll inputs', [
             'Select the month and employee' => 'Use this page for a one-time earning, deduction or recovery for the intended payroll period.',
             'Enter or inspect the input' => 'Check the amount, category and reason. Review an existing item before creating another for the same event.',
-            'Follow the status' => 'Complete the available submission or review action and verify the payroll period and status.',
+            'Choose the status' => 'Save a draft, send for review or choose Approved if available. Immediate approval requires a reason and records the decision in history.',
         ]],
-        'org/payroll/loans|org/payroll/loans/:id' => ['Salary loans', [
+        'org/payroll/loans|org/payroll/loans/:id' => ['Loans & Deductions', [
             'Open the employee loan record' => 'Check the principal, disbursement details and balance.',
             'Review the repayment schedule' => 'Confirm the start month, planned instalments and recoveries already recorded.',
             'Use the available action' => 'Record or review a change with its reason, then verify the outstanding balance.',
@@ -335,14 +382,16 @@ final class PageHelpCatalog
             'Review the amounts' => 'Verify the saved monthly amount and total. Choose Draft or Approved when saving a plan.',
             'Review at the end of the schedule' => 'Approved plans apply to scheduled payroll months. Use Review and close when the completed plan appears on the dashboard.',
         ]],
-        'org/employees/:id/payroll' => ['Employee payroll profile', [
-            'Check the employee and effective month' => 'Review the existing salary and salary-structure history before adding a new effective record.',
+        'org/employees/:id/payroll' => ['Salary & Compensation', [
+            'Review the selected month' => 'Check the effective salary, fixed components and coverage in Overview. Use the employee links for deduction plans, advances, bank details and payslips.',
+            'Open the salary editor' => 'Choose Add salary structure for new pay or Edit salary structure to correct the latest open version. Authorized payroll staff can also manage their own active record.',
             'Record the salary details' => 'Enter the monthly pay and applicable fixed components. Check the effective month and the totals before saving.',
-            'Verify payroll readiness' => 'Check Payroll preparation for the selected month and resolve any remaining employee input issues.',
+            'Change employee coverage' => 'Open Edit statutory settings from a salary row. Confirm the effective month, select coverage and enter a reason. Only open periods can change.',
+            'Verify payroll readiness' => 'Check Process Payroll for the selected month and resolve any remaining employee input issues.',
         ]],
         'org/payroll/drafts|org/payroll/drafts/:id' => ['Draft payroll runs', [
-            'Choose the payroll month' => 'Check Payroll preparation first, then open the relevant draft or capture the period’s inputs if allowed.',
-            'Review the draft scope' => 'Check included employees, input issues and linked attendance review.',
+            'Choose the payroll month' => 'Choose Apply month to refresh the live inputs. Open Saved drafts to inspect a previous version.',
+            'Review the draft scope' => 'Select a summary count to see matching records across all branches. Use Filters to narrow the list. Capturing a draft always includes all branches.',
             'Continue to calculation' => 'Reconcile attendance before opening the calculation workflow.',
         ]],
         'org/payroll/drafts/:id/attendance|org/payroll/drafts/:id/attendance/people/:id' => ['Payroll attendance reconciliation', [
@@ -357,13 +406,19 @@ final class PageHelpCatalog
         ]],
         'org/payroll/statutory|org/payroll/statutory/:id|org/payroll/drafts/:id/calculation/:id/statutory|org/payroll/drafts/:id/calculation/:id/statutory/:id|org/payroll/drafts/:id/calculation/:id/bangladesh|org/payroll/drafts/:id/calculation/:id/bangladesh/:id' => ['Statutory payroll review', [
             'Check the country and period' => 'Identify the applicable configuration or calculation review before entering or deciding anything.',
+            'Set India defaults' => 'On Statutory payroll, authorized administrators can use PF, ESI & PT defaults to prefill new salary structures. Existing employees keep their saved settings.',
+            'Apply professional tax' => 'Choose Professional tax, a branch and its state. Check the slabs against an example and approve the policy. Set employee PT to Applies, capture a fresh draft and check Auto PT in reconciliation.',
+            'Approve your proposal' => 'Organization-wide HR and Organization Admin can approve policies and India reconciliation entries they prepared for other employees. Open the pending record and provide a decision reason.',
             'Reconcile the amounts' => 'Compare the available details and reconciliation output with independently approved sources for the period.',
             'Check for outstanding issues' => 'Review any blockers or statuses before proceeding to final payroll.',
         ]],
         'org/payroll/drafts/:id/calculation/:id/final|org/payroll/final|org/payroll/final/:id|org/payroll/final/:id/register' => ['Final payroll', [
             'Confirm the payroll period' => 'Open the calculation for review or an existing final run. Check employee count and gross, deduction and net totals.',
             'Review and lock when authorized' => 'Resolve open issues and complete any applicable separate approval before locking a run.',
-            'Use the locked records' => 'Use the available register, payslip, bank file or comparison actions. Corrections to locked runs use the adjustment workflow.',
+            'Find outstanding tasks' => 'Select Payment not recorded or Payslips unpublished. Both filters show locked runs only. Select a payment or payslip badge to open that task.',
+            'Record payment' => 'After paying through your bank, select Record reconciled payment. Enter the confirmed date, total, bank reference and reason. The total must match the locked net pay.',
+            'Publish payslips' => 'Select Publish payslips and enter a reason. Publishing releases individual payslips for the entire run, independently of payment recording.',
+            'Export files' => 'Open More actions on a locked run for available register, bank file and comparison options.',
         ]],
         'org/payroll/final/:id/compare' => ['Compare payroll months', [
             'Confirm the two runs' => 'Check the current run and previous locked month shown on the comparison.',
@@ -391,7 +446,9 @@ final class PageHelpCatalog
             'Verify the saved entry' => 'Check the document list after a change and confirm the correct file is shown for the period.',
         ]],
         'org/planner|org/planner/roster' => ['Work planner and shift roster', [
-            'Choose dates and a branch' => 'Use the planner to see scheduled work and the roster to inspect employee shift assignments.',
+            'Choose a period' => 'Select Week or Month, then a date. Each day shows expected on-site staff divided by scheduled staff.',
+            'Find shortages' => 'Amber means reduced cover, red means no cover and grey means no scheduled shifts. Select a branch and department to narrow the calendar. Clear team filters to see all teams.',
+            'Check the people' => 'Choose View employees on a shortage or select a status count. Name and status filters affect the list only. Tasks and field duties follow the date and branch.',
             'Record the scheduling change' => 'In the roster, open the available shift assignment action and confirm the employee, shift and effective dates.',
             'Check the calendar' => 'Refresh the same period and verify the planned shift and related entries.',
         ]],

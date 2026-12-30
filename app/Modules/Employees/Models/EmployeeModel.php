@@ -17,7 +17,12 @@ final class EmployeeModel extends OrganizationScopedModel
 
     public function listForOrganization(array $scope, ?array $branches = null): array
     {
-        return $this->inBranches($this->inOrganization($scope), $branches)->orderBy('name')->get()->getResultArray();
+        return $this->inBranches($this->inOrganization($scope), $branches, 'hr_employees.branch_id')
+            ->select('hr_employees.*, o.email AS unlinked_email, o.invite_id AS login_invite_id, i.expires_at, i.revoked_at')
+            ->join('hr_employee_onboarding o', 'o.employee_id = hr_employees.id AND o.company_id = hr_employees.company_id'
+                . ' AND o.tenant_id = hr_employees.tenant_id AND hr_employees.user_id IS NULL', 'left')
+            ->join('hr_invites i', 'i.id = o.invite_id AND i.company_id = o.company_id AND i.tenant_id = o.tenant_id', 'left')
+            ->orderBy('hr_employees.name')->get()->getResultArray();
     }
 
     public function forAttendanceLocationSetup(array $scope, ?array $branchIds, int $actor, string $search): array
@@ -27,7 +32,8 @@ final class EmployeeModel extends OrganizationScopedModel
         }
         $query = $this->inOrganization($scope)->select('hr_employees.id, hr_employees.name, b.name AS branch_name')
             ->join('hr_branches b', 'b.id = hr_employees.branch_id AND b.tenant_id = hr_employees.tenant_id AND b.company_id = hr_employees.company_id')
-            ->where(['hr_employees.active' => 1, 'hr_employees.user_id !=' => $actor, 'b.archived_at' => null]);
+            ->where(['hr_employees.active' => 1, 'b.archived_at' => null])
+            ->groupStart()->where('hr_employees.user_id !=', $actor)->orWhere('hr_employees.user_id', null)->groupEnd();
         if ($branchIds !== null) {
             $query->whereIn('hr_employees.branch_id', $branchIds);
         }
@@ -57,7 +63,8 @@ final class EmployeeModel extends OrganizationScopedModel
             ->select('hr_employees.id, hr_employees.name, hr_employees.branch_id, n.number, d.name AS designation')
             ->join('hr_employee_numbers n', 'n.employee_id = hr_employees.id AND n.tenant_id = hr_employees.tenant_id AND n.company_id = hr_employees.company_id', 'left')
             ->join('hr_org_catalog d', "d.id = hr_employees.designation_id AND d.tenant_id = hr_employees.tenant_id AND d.company_id = hr_employees.company_id AND d.kind = 'designation'", 'left')
-            ->where(['hr_employees.active' => 1, 'hr_employees.user_id !=' => $actor]);
+            ->where('hr_employees.active', 1)
+            ->groupStart()->where('hr_employees.user_id !=', $actor)->orWhere('hr_employees.user_id', null)->groupEnd();
         if ($branch > 0) {
             $query->where('hr_employees.branch_id', $branch);
         }
@@ -84,6 +91,17 @@ final class EmployeeModel extends OrganizationScopedModel
             $query->orWhere(['kind' => $kind, 'id' => $employee[$kind . '_id'] ?? null]);
         }
         return array_column($query->groupEnd()->get()->getResultArray(), null, 'kind');
+    }
+
+    public function activeManagerId(array $scope, int $id): ?int
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $manager = $this->inOrganization($scope)->select('id')
+            ->where(['id' => $id, 'active' => 1])->get(1)->getRowArray();
+
+        return $manager ? (int) $manager['id'] : null;
     }
 
     public function reportingManagerAccount(array $employee): ?int

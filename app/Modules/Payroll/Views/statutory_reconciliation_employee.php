@@ -24,14 +24,14 @@
         <?php endif ?>
     </dl>
     <div class="table-wrap">
-        <table>
+        <table class="payroll-amounts">
             <thead><tr><th scope="col"><?= esc(workspace_text('Scheme')) ?></th><th scope="col">Policy</th><th scope="col"><?= esc(workspace_text('Treatment')) ?></th><th scope="col"><?= esc(workspace_text('Employee')) ?></th><th scope="col">Employer</th></tr></thead>
             <tbody>
                 <?php foreach ($entry['schemes'] as $scheme): ?>
                     <tr>
                         <th scope="row"><?= esc($scheme['label']) ?></th>
-                        <td><?= esc($scheme['policyLabel']) ?></td>
-                        <td>
+                        <td data-caption="Policy"><?= esc($scheme['policyLabel']) ?></td>
+                        <td data-caption="Treatment">
                             <?= esc($scheme['applicability']) ?>
                             <?php if ($scheme['calculation'] !== []): ?>
                                 <details><summary>Calculation inputs</summary><dl>
@@ -41,8 +41,8 @@
                                 </dl></details>
                             <?php endif ?>
                         </td>
-                        <td><?= esc($scheme['employeeAmount']) ?></td>
-                        <td><?= esc($scheme['employerAmount']) ?></td>
+                        <td data-caption="Employee"><?= esc($scheme['employeeAmount']) ?></td>
+                        <td data-caption="Employer"><?= esc($scheme['employerAmount']) ?></td>
                     </tr>
                 <?php endforeach ?>
             </tbody>
@@ -81,6 +81,10 @@
                     <?php if ($scheme['employee']): ?>
                         <fieldset class="stack">
                             <legend><?= esc($scheme['label']) ?> · <?= esc($scheme['policyLabel']) ?></legend>
+                            <?php if (isset($scheme['computed'])): ?>
+                                <strong><?= esc($scheme['employeeAmount']) ?></strong>
+                                <small><?= esc($scheme['applicability']) ?> · Included once in employee deductions</small>
+                            <?php else: ?>
                             <div class="field-pair">
                                 <label>Employee deduction<input name="amounts[<?= esc($key, 'attr') ?>][employee]" inputmode="decimal" maxlength="12" value="<?= esc($scheme['employeeInput'], 'attr') ?>"<?= isset($scheme['policy']['formula']) ? '' : ' required' ?>></label>
                                 <?php if ($scheme['employer']): ?>
@@ -114,13 +118,17 @@
                                     <?php endif ?>
                                 </details>
                             <?php endif ?>
+                            <?php endif ?>
                         </fieldset>
                     <?php endif ?>
                 <?php endforeach ?>
                 <label>Reconciliation reference<input name="reference" maxlength="250" value="<?= esc($entry['reference'] ?? '', 'attr') ?>" required></label>
+                <?php if ($entry['canApproveNow']): ?>
+                    <?= view('App\Modules\Payroll\Views\submission_choice', ['canApproveNow' => true, 'allowDraft' => false], ['saveData' => false]) ?>
+                <?php endif ?>
                 <div class="workspace-actions">
                     <button type="button" class="quiet" data-record-editor-close><?= esc(workspace_text('Cancel')) ?></button>
-                    <button type="submit"><?= esc(workspace_text('Submit for review')) ?></button>
+                    <button type="submit">Save reconciliation</button>
                 </div>
             <?= form_close() ?>
         <?php else: ?>

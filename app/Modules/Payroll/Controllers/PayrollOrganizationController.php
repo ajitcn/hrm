@@ -5,6 +5,7 @@ namespace App\Modules\Payroll\Controllers;
 use App\Modules\Access\Services\AdminAccess;
 use App\Modules\Organizations\Controllers\OrganizationController;
 use App\Modules\Payroll\Services\PayrollPreparation;
+use App\Modules\Payroll\Services\PayrollWorkflow;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use DateTimeZone;
 use DomainException;
@@ -13,35 +14,47 @@ abstract class PayrollOrganizationController extends OrganizationController
 {
     protected function page(array $data)
     {
-        $tabs = [];
-        $items = [
-            'payroll-preparation' => ['Payroll preparation', 'preparation', 'deduction'],
-            'payroll-inputs' => ['One-time payroll inputs', 'inputs', 'file'],
-            'salary-loans' => ['Salary loans', 'loans', 'list'],
-            'payroll-final' => ['Final payroll', 'final', 'audit'],
-        ];
+        $stage = match ($data['section'] ?? '') {
+            'payroll-preparation' => match ($data['preparation']['period']['view']) {
+                'attendance' => 'attendance', 'summary' => 'summary', default => 'salaries',
+            },
+            'payroll-inputs' => 'inputs',
+            'payroll-drafts' => 'draft',
+            'payroll-attendance' => 'reconcile',
+            'payroll-calculation' => 'calculate',
+            'payroll-statutory-reconciliation', 'payroll-bangladesh' => 'statutory',
+            default => $data['processStage'] ?? null,
+        };
+        if ($stage !== null) {
+            $data['navigationKey'] = 'payroll-preparation';
+        }
         $current = $data['navigationKey'] ?? $data['section'] ?? '';
-        if ((isset($items[$current]) || $current === 'payroll-statutory') && isset($data['org'])) {
+        $current = match ($current) {
+            'salary-loans' => 'payroll-salaries',
+            'payroll-statutory' => 'payroll-settings',
+            default => $current,
+        };
+        $data['navigationKey'] = $current;
+        if (isset($data['org'])) {
             $org = $data['org'];
-            $companyPermissions = AdminAccess::organizationAccess((int) auth()->id(), $org)['company'];
-            if (array_diff(['employees', 'payroll_inputs'], $companyPermissions) === []) {
-                if (array_diff(['attendance', 'leave'], $companyPermissions) !== []) {
-                    unset($items['payroll-final']);
-                }
-                $month = PayrollPreparation::month(
-                    $data['payrollMenuMonth'] ?? $this->request->getGet('month'), new DateTimeZone($org['timezone']),
-                );
-                $query = $month === null ? '' : '?' . http_build_query(['month' => $month->format('Y-m')]);
-                foreach ($items as $section => [$label, $path, $icon]) {
-                    $tabs[] = [
-                        'label' => $label, 'icon' => $icon, 'href' => site_url("organization/{$org['id']}/payroll/$path") . $query,
-                        'current' => $current === $section,
-                    ];
+            $month = PayrollPreparation::month(
+                $data['payrollMenuMonth'] ?? $this->request->getGet('month'), new DateTimeZone($org['timezone']),
+            );
+            $data['payrollMenuMonth'] = $month?->format('Y-m');
+            if ($stage !== null && $month !== null) {
+                $permissions = AdminAccess::organizationAccess((int) auth()->id(), $org)['company'];
+                if (array_diff(['employees', 'payroll_inputs'], $permissions) === []) {
+                    $branch = $data['preparation']['period']['branch'] ?? $data['processBranch'] ?? null;
+                    $service = new PayrollWorkflow(db_connect());
+                    $progress = $data['payrollProgress'] ?? $service->progress($org, $permissions, $data['payrollMenuMonth']);
+                    $workflow = $service->guide($org, $progress, $data['payrollMenuMonth'], $stage, $branch ?: null);
+                    $data['workflow'] = $workflow + ['stageView' => $data['featureView'], 'stageData' => $data];
+                    $data['featureView'] = 'App\Modules\Payroll\Views\process_payroll';
                 }
             }
         }
 
-        return parent::page($data + ['workspaceClass' => 'payroll-workspace', 'workspaceTabs' => $tabs]);
+        return parent::page($data + ['workspaceClass' => 'payroll-workspace']);
     }
 
     protected function payrollWriteError(string $path, DatabaseException $error)

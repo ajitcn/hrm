@@ -9,7 +9,7 @@ final class PayrollDraftComparison
         'active' => 'Account state', 'joined' => 'Joining date', 'lifecycle' => 'Employment dates', 'salary' => 'Salary version or structure',
         'oneTime' => 'One-time inputs', 'planDeductions' => 'Approved deduction plans',
         'draftDeductions' => 'Deduction drafts', 'advances' => 'Recorded advances',
-        'checks' => 'Input checks',
+        'checks' => 'Input checks', 'ptGroup' => 'Professional tax schedule',
     ];
     private const BRANCH_FIELDS = [
         'name' => 'Branch name', 'timezone' => 'Time zone', 'archived' => 'Branch state',

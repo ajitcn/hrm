@@ -58,6 +58,7 @@ class Exceptions extends BaseConfig
      */
     public array $sensitiveDataInTrace = [
         'password', 'current_password', 'new_password', 'confirm_password', 'password_hash',
+        'smtp_password', 'SMTPPass', 'password_cipher',
         'secret', 'secret2', 'token', 'code', 'authorization', 'cookie',
     ];
 

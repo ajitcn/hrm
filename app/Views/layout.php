@@ -32,10 +32,10 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
     <meta name="hrm-sign-in-url" content="<?= esc(site_url('login'), 'attr') ?>">
     <link rel="icon" type="image/png" href="<?= esc(base_url('images/logo.png'), 'attr') ?>">
     <?= view('components/theme_script', [], ['saveData' => false]) ?>
-    <link rel="stylesheet" href="<?= esc(base_url('hrm.css') . '?v=266', 'attr') ?>">
+    <link rel="stylesheet" href="<?= esc(base_url('hrm.css') . '?v=290', 'attr') ?>">
     <meta name="hrm-editor-close" content="<?= esc(lang('Workspace.close'), 'attr') ?>">
     <meta name="hrm-form-feedback" content="<?= esc(json_encode(lang('Workspace.formFeedback'), JSON_THROW_ON_ERROR), 'attr') ?>">
-    <script type="module" src="<?= esc(base_url('hrm-forms.js') . '?v=90', 'attr') ?>"></script>
+    <script type="module" src="<?= esc(base_url('hrm-forms.js') . '?v=100', 'attr') ?>"></script>
 </head>
 <body class="<?= $signedIn ? 'app-page' : 'auth-page' ?>">
     <a class="skip-link" href="#main-content"><?= esc(lang('Workspace.skip')) ?></a>
@@ -81,6 +81,9 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
                         <summary aria-label="<?= esc(lang('Workspace.account'), 'attr') ?>"><span class="avatar" aria-hidden="true"><?= esc(mb_strtoupper(mb_substr($accountName, 0, 1))) ?></span><span class="account-label"><?= esc($platform ? 'Super Admin' : lang('Workspace.account')) ?></span></summary>
                         <div class="account-panel">
                             <p><?= esc($accountName) ?></p>
+                            <a class="button quiet" href="<?= esc(site_url('account/email'), 'attr') ?>">
+                                <?= view('components/icon', ['icon' => 'mail']) ?> Change email
+                            </a>
                             <a class="button quiet" href="<?= esc(site_url('account/password'), 'attr') ?>">
                                 <?= view('components/icon', ['icon' => 'key']) ?> Change password
                             </a>

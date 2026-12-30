@@ -10,13 +10,13 @@ final class SettingsNavigationPresenter
         'shifts' => ['Work setup', 'Define reusable work hours. Assign a shift to an employee or select it as a work default.'],
         'weekly-off' => ['Work setup', 'Define recurring days off for schedules and leave calculations. Assign a pattern to an employee or set a work default.'],
         'attendance-policies' => ['Work setup', 'Manage employee attendance policies. Set minimum working hours and late-arrival grace periods in Work defaults.'],
-        'leave-policies' => ['Leave setup', 'Name and document the policies available for employee assignments. Set request eligibility and balance rules on their own pages.'],
+            'leave-policies' => ['Leave setup', 'Create a policy, configure its leave rules, then assign it to employees or set it as a work default.'],
         'leave-defaults' => ['Leave setup', 'Choose which leave types employees can request, including during probation, and set request and floating holiday limits.'],
         'leave-setup' => ['Leave setup', 'Create leave types, set opening days for new employees, and review or adjust an employee’s posted balance.'],
         'leave-rules' => ['Leave setup', 'Set how leave renews or accrues, what happens at year close, how comp-off is earned, and who reviews requests.'],
         'leave-credits' => ['Leave setup', 'Post a credit or close a balance year for one employee using an existing leave rule.'],
         'leave-routing' => ['Leave setup', 'Change the reviewer on a pending request. Set routing for new requests in Leave rules.'],
-        'payroll-statutory' => ['Payroll compliance', 'Select a scheme and effective month to propose a policy. A separate reviewer decides whether it can apply.'],
+        'payroll-statutory' => ['Payroll compliance', 'Choose a scheme and effective month. Organization-wide HR and administrators can approve their own policies.'],
     ];
 
     public function prepare(array $configuration, string $current): ?array

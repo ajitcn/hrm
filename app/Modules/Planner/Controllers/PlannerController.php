@@ -3,11 +3,13 @@
 namespace App\Modules\Planner\Controllers;
 
 use App\Libraries\RecordQuery;
+use App\Modules\Attendance\Services\AttendanceRegister;
 use App\Modules\Duties\Models\FieldDutyModel;
 use App\Modules\Duties\Services\FieldDutyPresenter;
 use App\Modules\Organizations\Controllers\OrganizationController;
 use App\Modules\Planner\Models\PlannerReadModel;
 use App\Modules\Planner\Services\PlannerPresenter;
+use App\Modules\Planner\Services\WorkforceAvailability;
 use App\Modules\Work\Models\WorkTaskModel;
 use App\Modules\Work\Services\WorkPresenter;
 use DateTimeImmutable;
@@ -37,6 +39,7 @@ final class PlannerController extends OrganizationController
             $query['date'] ?? null,
             $branch,
             $branchIds,
+            ($query['view'] ?? '') === 'month' ? 'month' : 'week',
         );
         $activeBranches = array_map('intval', array_column($data['plannerBranches'], 'id'));
         $selectedBranch = $data['plannerBranch'];
@@ -44,6 +47,35 @@ final class PlannerController extends OrganizationController
             return $this->denied();
         }
         $date = $data['plannerDate'];
+        $department = $query['department'] ?? '';
+        if (! is_string($department) || ($department !== '' && $department !== 'none' && ! RecordQuery::positiveId($department))) {
+            return $this->denied();
+        }
+        $visible = $selectedBranch === 0 ? $activeBranches : [$selectedBranch];
+        $period = $data['period'];
+        $attendanceIds = $dutyIds = $dutyDates = [];
+        try {
+            [, , , $attendanceBranches] = $this->authorize($id, 'attendance');
+            $attendanceIds = array_intersect($visible, $attendanceBranches ?? $visible);
+        } catch (DomainException) {
+            // Planner-only users can still see shift coverage.
+        }
+        try {
+            [, , , $dutyBranches] = $this->authorize($id, 'duties');
+            $dutyIds = array_values(array_intersect($activeBranches, $dutyBranches ?? $activeBranches));
+            $dutyDates = (new FieldDutyModel($db))->plannerDates($scope, $dutyIds, $period['from'], $period['to']);
+        } catch (DomainException) {
+            // Field duties have an independent branch scope.
+        }
+        $locations = array_intersect_key(array_column($data['plannerBranches'], null, 'id'), array_flip($attendanceIds));
+        $rows = (new AttendanceRegister($db))->rows($scope, $locations, $period, new DateTimeImmutable());
+        $data['limitedCoverage'] = array_diff($visible, $attendanceIds) !== [] || array_diff($visible, $dutyIds) !== [];
+        $data += (new WorkforceAvailability())->build($data, $department, $rows, $dutyDates);
+        if ($department !== '' && ! isset($data['departments'][$department])) {
+            // A branch switch may leave the previously selected department empty.
+            $data['departments'][$department] = 'No matching department';
+        }
+        $data['attendanceVisible'] = $attendanceIds !== [];
         $day = (new PlannerPresenter())->day("organization/$id/planner", $data, $query, $org['timezone']);
 
         try {
@@ -56,15 +88,11 @@ final class PlannerController extends OrganizationController
             // The schedule remains available with a planner-only grant.
         }
 
-        try {
-            [, , , $dutyBranches] = $this->authorize($id, 'duties');
-            $visible = array_values(array_intersect($activeBranches, $dutyBranches ?? $activeBranches));
-            $duties = (new FieldDutyModel($db))->onDate($scope, $visible, $date, $selectedBranch);
+        if ($dutyIds !== []) {
+            $duties = (new FieldDutyModel($db))->onDate($scope, $dutyIds, $date, $selectedBranch);
             $day['dutyCollection'] = (new FieldDutyPresenter())->collection(
                 "organization/$id/duties", $duties, count($duties), 'Field duties on this date',
             );
-        } catch (DomainException) {
-            // Duties are authorized independently from the schedule.
         }
 
         try {
@@ -79,7 +107,7 @@ final class PlannerController extends OrganizationController
             // A planner grant alone does not grant a link to the roster.
         }
 
-        unset($data['plannerEmployees']);
+        unset($data['plannerEmployees'], $data['people'], $data['groups'], $data['calendar']);
         return $this->page($data + $day);
     }
 }

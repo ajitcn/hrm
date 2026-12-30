@@ -46,6 +46,15 @@ final class PayrollStatutoryFormula
                 throw new DomainException('Select a professional tax wage basis.');
             }
             $formula += ['basis' => $basis, 'bands' => $this->bands($config['bands'] ?? null, false)];
+            if (isset($config['automatic']) || isset($config['women_bands'])) {
+                if (($config['automatic'] ?? null) !== true || $basis !== 'gross') {
+                    throw new DomainException('Automatic PT requires monthly payroll gross.');
+                }
+                $formula['automatic'] = true;
+                if (isset($config['women_bands'])) {
+                    $formula['womenBands'] = $this->bands($config['women_bands'], false);
+                }
+            }
         } else {
             $year = $config['tax_year'] ?? null;
             if (! is_int($year) || $year < 2000 || $year > 9998) {
@@ -75,6 +84,7 @@ final class PayrollStatutoryFormula
             }
         }
         $examples = $config['examples'] ?? null;
+        $ptGroups = [];
         if (! is_array($examples) || ! array_is_list($examples) || $examples === [] || count($examples) > 20) {
             throw new DomainException('Enter at least one independently checked example for the policy reviewer.');
         }
@@ -89,6 +99,14 @@ final class PayrollStatutoryFormula
                 throw new DomainException('Each calculation example needs a payroll month in YYYY-MM format.');
             }
             $calculated = $this->calculate($scheme, $formula, $example['inputs'], $gross, $month . '-01');
+            if (isset($formula['automatic'])) {
+                if (! isset($example['inputs']['gross'])) {
+                    throw new DomainException('Enter gross pay for the checked PT example.');
+                }
+                if (isset($formula['womenBands'])) {
+                    $ptGroups[$example['inputs']['pt_group']] = true;
+                }
+            }
             if ($calculated['employee'] !== $this->minor($example['employee'] ?? null)
                 || $calculated['employer'] !== $this->minor($example['employer'] ?? null)) {
                 throw new DomainException('The formula does not match an expected result. Review the settings and examples.');
@@ -96,6 +114,9 @@ final class PayrollStatutoryFormula
             if (isset($calculated['regime'])) {
                 $checkedRegimes[$calculated['regime']] = true;
             }
+        }
+        if (isset($formula['womenBands']) && count($ptGroups) !== 2) {
+            throw new DomainException('Supply a checked PT example for each schedule.');
         }
         if (array_diff_key($formula['regimes'] ?? [], $checkedRegimes) !== []) {
             throw new DomainException('Supply a checked example for each TDS regime.');
@@ -113,7 +134,18 @@ final class PayrollStatutoryFormula
             throw new DomainException('The wage is outside the supported calculation range.');
         }
         if ($scheme === 'pt') {
-            foreach ($rule['bands'] as $band) {
+            if (! preg_match('/\A\d{4}-(0[1-9]|1[0-2])(?:-01)?\z/', $month)) {
+                throw new DomainException('Select a valid payroll month for PT.');
+            }
+            $bands = $rule['bands'];
+            if (isset($rule['womenBands'])) {
+                $bands = match ($input['pt_group'] ?? null) {
+                    'men' => $bands,
+                    'women' => $rule['womenBands'],
+                    default => throw new DomainException('Review the employee PT category before calculating payroll.'),
+                };
+            }
+            foreach ($bands as $band) {
                 if ($band['to'] === null || $wage <= $band['to']) {
                     $amount = $band['months'][(int) substr($month, 5, 2)] ?? $band['charge'];
                     return ['employee' => $this->round($amount, 1, $rule['rounding']), 'employer' => 0, 'wage' => $wage];

@@ -27,7 +27,7 @@ final class SignIn extends LoginController
         session()->remove('_ci_old_input');
         $user = $authenticator->getUser() ?? $authenticator->getPendingUser();
         if ($user !== null) {
-            AccountPassword::bind((int) $user->id, (string) $user->getPasswordHash());
+            AccountPassword::bind((int) $user->id, (string) $user->getPasswordHash(), (string) $user->email);
         }
         return $response;
     }

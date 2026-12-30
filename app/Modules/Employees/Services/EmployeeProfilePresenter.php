@@ -176,13 +176,17 @@ final class EmployeeProfilePresenter
 
     private function accountSetup(array $row, array $context): array
     {
-        if (! $row['isDraft']) {
+        if (! $row['isDraft'] && isset($row['employee']['user_id'])) {
             return [
                 'Work account' => 'Linked',
                 'Pending profile changes' => (string) $context['pendingProfileRequests'],
             ];
         }
         $setup = ['Invitation status' => $row['status']];
+        if (! $row['isDraft']) {
+            $setup['Work account'] = 'Not linked';
+            $setup['Employee record'] = $row['employee']['active'] ? 'Active' : 'Inactive';
+        }
         if ($row['pending'] && ! empty($row['employee']['expires_at'])) {
             $expires = new DateTimeImmutable($row['employee']['expires_at'], new DateTimeZone('UTC'));
             $setup['Invitation expires'] = $expires->setTimezone(new DateTimeZone($context['branchZone']))->format('d-m-Y, H:i T');

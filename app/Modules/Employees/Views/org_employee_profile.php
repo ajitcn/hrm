@@ -36,6 +36,9 @@
                                 </div>
                             <?php endforeach ?>
                         </dl>
+                        <?php if ($heading === 'Compensation' && isset($salaryAction)): ?>
+                            <?= view('components/record_action', ['recordAction' => $salaryAction], ['saveData' => false]) ?>
+                        <?php endif ?>
                     </section>
                 <?php endforeach ?>
                 <?php if ($key === 'onboarding'): ?>

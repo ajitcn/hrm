@@ -84,7 +84,11 @@
                         <?php foreach ($line['calendar'] as $day): ?>
                             <label><?= esc($day['label']) ?>
                                 <select name="days[<?= (int) $day['day'] ?>]">
-                                    <?php if ($day['hoursOptions'] === null): ?><option value="">Choose status</option><?php endif ?>
+                                    <?php if ($day['reviewLeave']): ?>
+                                        <option value="">Choose leave treatment</option>
+                                    <?php elseif ($day['hoursOptions'] === null): ?>
+                                        <option value="">Choose status</option>
+                                    <?php endif ?>
                                     <?php foreach ($line['codes'] as $key => $label): ?>
                                         <?php if ($day['hoursOptions'] !== null && ! in_array($key, $day['hoursOptions'], true)) continue; ?>
                                         <?php if (($key === 'weekly_off' && ! $day['isWeeklyOff'])
@@ -92,6 +96,7 @@
                                         <option value="<?= esc($key, 'attr') ?>"<?= $day['editorCode'] === $key ? ' selected' : '' ?>><?= esc($label) ?></option>
                                     <?php endforeach ?>
                                 </select>
+                                <?php if ($day['reviewLeave']): ?><small>Approved leave requires a choice. Blank-day defaults are skipped.</small><?php endif ?>
                                 <?php if ($day['hoursLabel'] !== null): ?><small><?= esc($day['hoursLabel']) ?></small><?php endif ?>
                             </label>
                         <?php endforeach ?>
@@ -107,6 +112,9 @@
                 <?php endif ?>
             <?php endif ?>
             <label><?= esc(workspace_text('Reason')) ?><textarea name="reason" rows="3" maxlength="250" required></textarea></label>
+            <label class="check"><input type="checkbox" name="continue_queue" value="1" checked>
+                Open the next employee who needs this action, or go back to payable days
+            </label>
             <div class="workspace-actions">
                 <button class="quiet" type="button" data-record-editor-close><?= esc(workspace_text('Cancel')) ?></button>
                 <button type="submit"><?= esc($action['label']) ?></button>

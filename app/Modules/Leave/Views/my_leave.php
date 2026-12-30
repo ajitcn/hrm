@@ -75,10 +75,23 @@
                             <strong><?= esc($item['rangeLabel']) ?></strong>
                             <span><?= esc($item['durationLabel'] . ' · ' . $item['portionLabel']) ?></span>
                         </p>
+                        <?php if ($focused): ?>
+                            <h4>Comments</h4>
+                            <?php if ($item['reviewNotes'] === []): ?>
+                                <p class="muted">No comments yet.</p>
+                            <?php else: ?>
+                                <dl class="self-correction-notes">
+                                    <?php foreach ($item['reviewNotes'] as $label => $note): ?>
+                                        <div><dt><?= esc($label) ?></dt><dd><?= esc($note) ?></dd></div>
+                                    <?php endforeach ?>
+                                </dl>
+                            <?php endif ?>
+                        <?php endif ?>
                         <?= view('components/record_actions', ['actions' => $item['actions'], 'recordName' => $item['type_name']], ['saveData' => false]) ?>
-                        <?php if ($item['reviewNotes'] !== []): ?>
+                        <?php if (! $focused && $item['reviewNotes'] !== []): ?>
                             <?= view('components/request_review_dialog', ['reviewDialog' => [
                                 'id' => $item['reviewId'],
+                                'title' => 'Leave comments',
                                 'context' => $item['type_name'] . ' · ' . $item['rangeLabel'],
                                 'notes' => $item['reviewNotes'],
                             ]], ['saveData' => false]) ?>

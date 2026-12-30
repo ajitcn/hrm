@@ -3,7 +3,7 @@
     <?= form_open($preparation['path'], ['method' => 'get', 'aria-label' => 'Filter payroll preparation'], [
         'view' => $preparation['period']['view'], 'month' => $preparation['period']['month'],
     ]) ?>
-        <label><?= $preparation['period']['view'] === 'inputs' ? 'Home branch' : 'Attendance branch' ?>
+        <label><?= $preparation['period']['view'] === 'attendance' ? 'Attendance branch' : 'Home branch' ?>
             <select name="branch">
                 <option value=""><?= esc(workspace_text('All authorized branches')) ?></option>
                 <?php foreach ($preparation['filters']['branches'] as $branch): ?>
@@ -13,11 +13,13 @@
                 <?php endforeach ?>
             </select>
         </label>
-        <?php if ($preparation['period']['view'] === 'inputs'): ?>
+        <?php if ($preparation['period']['view'] !== 'attendance'): ?>
             <label><?= esc(workspace_text('Employee')) ?>
                 <input type="search" name="q" maxlength="120" placeholder="Name or employee number" value="<?= esc($preparation['filters']['q'], 'attr') ?>">
             </label>
-            <label>Input status
+        <?php endif ?>
+        <?php if ($preparation['period']['view'] === 'inputs'): ?>
+            <label><?= $preparation['employeeInputs'] ? 'Salary & setup status' : 'Input status' ?>
                 <select name="status">
                     <option value=""><?= esc(workspace_text('All records')) ?></option>
                     <?php foreach ($preparation['filters']['statuses'] as $key => $label): ?>

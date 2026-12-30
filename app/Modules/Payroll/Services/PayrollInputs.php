@@ -83,11 +83,18 @@ final class PayrollInputs
             throw new DomainException('Select an employee and enter a unique reference using letters, numbers, dots, slashes, underscores or hyphens.');
         }
         $admin = new Administration($this->db);
-        return $admin->write(function () use ($scope, $actor, $employeeId, $key, $reference, $input, $admin): int {
+        return $admin->write(function () use ($scope, $actor, $employeeId, $key, $reference, $input, $admin, $source): int {
             [$company, $employee, $permissions] = $this->lockScope($scope, $employeeId, $actor);
             $fields = $this->fields($company, $input);
+            // Automated imports and adjustments keep their own source approval rules.
+            $choice = PayrollSubmission::choice($input, $source === null && empty($fields['adjusted_run_id'])
+                && PayrollSubmission::allowed($scope, $actor, $permissions, 'payroll_input_review'), true);
             $existing = $this->inputs->byRequest($scope, $actor, $key);
             if ($existing !== null) {
+                if ($choice['state'] === 'approved' && ($existing['state'] !== 'approved'
+                    || ($this->events->version($scope, (int) $existing['id'], 3)['action_reason'] ?? null) !== $choice['reason'])) {
+                    throw new DomainException('This payroll input already exists. Open it to review its status.');
+                }
                 $original = $this->events->version($scope, (int) $existing['id'], 1);
                 if ((int) $existing['employee_id'] === $employeeId && $existing['reference'] === $reference
                     && $original !== null && $this->sameFields($original, $fields)) {
@@ -108,11 +115,24 @@ final class PayrollInputs
             ];
             $record['id'] = (int) $this->inputs->insert($record);
             $this->remember($admin, $scope, $record, 'create', $actor, null, null);
+            if ($choice['state'] !== 'draft') {
+                $this->change($scope, $actor, $record['id'], ['action' => 'submit', 'revision' => '1']);
+            }
+            if ($choice['state'] === 'approved') {
+                $this->transition($scope, $actor, $record['id'], [
+                    'action' => 'approve', 'revision' => '2', 'action_reason' => $choice['reason'],
+                ], true);
+            }
             return $record['id'];
         });
     }
 
     public function change(array $scope, int $actor, int $id, array $form): void
+    {
+        $this->transition($scope, $actor, $id, $form, false);
+    }
+
+    private function transition(array $scope, int $actor, int $id, array $form, bool $immediate): void
     {
         $action = $this->text($form['action'] ?? null);
         $revision = RecordQuery::positiveId($form['revision'] ?? null);
@@ -129,7 +149,7 @@ final class PayrollInputs
         }
 
         $admin = new Administration($this->db);
-        $admin->write(function () use ($scope, $actor, $id, $form, $target, $action, $revision, $note, $admin): void {
+        $admin->write(function () use ($scope, $actor, $id, $form, $target, $action, $revision, $note, $admin, $immediate): void {
             [$company, $employee, $permissions] = $this->lockScope($scope, (int) $target['employee_id'], $actor);
             $record = $this->inputs->record($scope, $id);
             if ($record === null) {
@@ -138,7 +158,7 @@ final class PayrollInputs
             $canReview = in_array('payroll_input_review', $permissions, true);
             [, , $reviewAction] = self::TRANSITIONS[$action];
             $preparer = (int) $record['preparer_id'] === $actor;
-            if (($reviewAction && (! $canReview || $preparer)) || (! $reviewAction && ! $preparer)) {
+            if (($reviewAction && (! $canReview || ($preparer && ! $immediate))) || (! $reviewAction && ! $preparer)) {
                 throw new DomainException('This action requires the preparer or a separate authorized payroll reviewer.');
             }
 
@@ -154,7 +174,7 @@ final class PayrollInputs
 
             $locked = $this->periodLocked($employee, $record['month_start']);
             $currencyMatches = $record['currency'] === $company['currency'];
-            if (! in_array($action, $this->available($record, $actor, $canReview, $locked, $currencyMatches), true)) {
+            if (! in_array($action, $this->available($record, $actor, $canReview, $locked, $currencyMatches, $immediate), true)) {
                 throw new DomainException('This action is unavailable for the current state, currency or payslip status.');
             }
             if ($action === 'edit') {
@@ -229,7 +249,7 @@ final class PayrollInputs
         return in_array($payslip['state'] ?? '', ['pending', 'published'], true);
     }
 
-    public function available(array $record, int $actor, bool $canReview, bool $locked, bool $currencyMatches): array
+    public function available(array $record, int $actor, bool $canReview, bool $locked, bool $currencyMatches, bool $immediate = false): array
     {
         if ((int) $record['employee_user_id'] === $actor) {
             return [];
@@ -237,7 +257,7 @@ final class PayrollInputs
         $preparer = (int) $record['preparer_id'] === $actor;
         $actions = [];
         foreach (self::TRANSITIONS as $action => [, $from, $reviewAction]) {
-            $rightActor = $reviewAction ? $canReview && ! $preparer : $preparer;
+            $rightActor = $reviewAction ? $canReview && (! $preparer || ($immediate && $action === 'approve')) : $preparer;
             $canChangeTerms = ! $locked && ($currencyMatches || $action === 'void');
             if ($rightActor && in_array($record['state'], $from, true)
                 && ($canChangeTerms || in_array($action, ['withdraw', 'return'], true))) {
@@ -348,7 +368,8 @@ final class PayrollInputs
         $auditFields = array_flip(['state', 'revision', 'month_start', 'category']);
         $admin->record(
             $actor, 'payroll_input.' . $action, (int) $row['id'], $scope + ['branch_id' => $row['branch_id']],
-            $before === null ? null : array_intersect_key($before, $auditFields), array_intersect_key($row, $auditFields),
+            $before === null ? null : array_intersect_key($before, $auditFields),
+            array_intersect_key($row, $auditFields) + ['self_approved' => $action === 'approve' && (int) $row['preparer_id'] === $actor],
         );
     }
 

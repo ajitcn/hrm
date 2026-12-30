@@ -30,6 +30,8 @@
     <?php if (! empty($workspaceTabs)): ?>
         <?php if (($workspaceClass ?? '') === 'attendance-leave-workspace'): ?>
             <?= view('App\Modules\Organizations\Views\attendance_leave_navigation', ['links' => $workspaceTabs, 'label' => $workspaceTabsLabel], ['saveData' => false]) ?>
+        <?php elseif (($workspaceClass ?? '') === 'payroll-workspace'): ?>
+            <?= view('App\Modules\Payroll\Views\payroll_navigation', ['tabs' => $workspaceTabs, 'label' => $workspaceTabsLabel], ['saveData' => false]) ?>
         <?php else: ?>
             <?= view('components/record_status_tabs', ['tabs' => $workspaceTabs, 'label' => $workspaceTabsLabel], ['saveData' => false]) ?>
         <?php endif ?>

@@ -4,7 +4,6 @@ namespace App\Modules\Leave\Services;
 
 use App\Modules\Employees\Services\ProbationReview;
 use App\Modules\Leave\Models\LeaveTypeModel;
-use App\Modules\Organizations\Services\PolicyDefaults;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -31,7 +30,7 @@ final class LeaveEligibility
         $date = $now->setTimezone(new DateTimeZone($employee['timezone']))->format('Y-m-d');
         $rules = $this->rules($employee, $date);
         if (! $this->allows($rules, $type)) {
-            throw new DomainException('This leave type is currently unavailable for your branch.');
+            throw new DomainException('This leave type is currently unavailable for your branch or assigned leave policy.');
         }
         $probationTypes = $this->probationTypes($employee, $rules, $date);
         if ($probationTypes !== null && ! in_array($type, $probationTypes, true)) {
@@ -39,26 +38,39 @@ final class LeaveEligibility
         }
         $max = $rules['max_leave_days'] ?? 0;
         if ($max > 0 && $units > $max * 2) {
-            throw new DomainException("Your branch allows up to $max chargeable days per request.");
+            throw new DomainException("You can request up to $max chargeable days per request.");
         }
     }
 
     private function rules(array $employee, string $date): array
     {
-        return (new PolicyDefaults($this->db))->onDate($employee, (int) $employee['branch_id'], 'leave', $date);
+        return (new AssignedLeavePolicy($this->db))->defaults($employee, $date);
     }
 
     private function probationTypes(array $employee, array $rules, string $date): ?array
     {
         $probation = $rules['probation_leave'] ?? [];
-        if (($probation['mode'] ?? '') !== 'selected' || ! (new ProbationReview($this->db))->underProbationOn($employee, $date)) {
+        $overrides = array_filter($rules['types'] ?? [], static fn ($row) => isset($row['probation']));
+        $restricted = ($probation['mode'] ?? '') === 'selected';
+        if ((!$restricted && !$overrides) || !(new ProbationReview($this->db))->underProbationOn($employee, $date)) {
             return null;
         }
-        return $probation['type_ids'] ?? [];
+        $allowed = $restricted ? ($probation['type_ids'] ?? []) : array_map('intval',
+            array_column((new LeaveTypeModel($this->db))->listForOrganization($employee, true), 'id'));
+        foreach ($overrides as $id => $row) {
+            $allowed = array_diff($allowed, [$id]);
+            if ($row['probation'] === 'allow') {
+                $allowed[] = (int) $id;
+            }
+        }
+        return $allowed;
     }
 
     private function allows(array $rules, int $type): bool
     {
+        if (isset($rules['types'][$type]['access'])) {
+            return $rules['types'][$type]['access'] === 'allow';
+        }
         return match ($rules['leave_mode'] ?? 'all') {
             'all' => true,
             'selected' => in_array($type, $rules['leave_type_ids'] ?? [], true),

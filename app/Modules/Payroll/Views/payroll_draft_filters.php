@@ -1,8 +1,15 @@
 <details class="filter-panel">
     <?= view('components/filter_summary', ['activeFilterCount' => $draft['filters']['active'], 'context' => ''], ['saveData' => false]) ?>
-    <?= form_open($draft['path'], ['method' => 'get', 'aria-label' => 'Filter payroll draft records'], ['view' => $draft['filters']['view']]) ?>
-        <?php if (! $draft['saved']): ?>
-            <label><?= esc(workspace_text('Payroll month')) ?><input type="text" data-date-picker="month" name="month" value="<?= esc($draft['month'], 'attr') ?>" required></label>
+    <?= form_open($draft['path'], ['method' => 'get', 'aria-label' => 'Filter payroll draft records'], ['view' => $draft['filters']['view'], 'month' => $draft['month']]) ?>
+        <?php if ($draft['filters']['statuses']): ?>
+            <label>Status
+                <select name="status">
+                    <option value="">All statuses</option>
+                    <?php foreach ($draft['filters']['statuses'] as $key => $label): ?>
+                        <option value="<?= esc($key, 'attr') ?>"<?= $draft['filters']['status'] === $key ? ' selected' : '' ?>><?= esc($label) ?></option>
+                    <?php endforeach ?>
+                </select>
+            </label>
         <?php endif ?>
         <?php if ($draft['filters']['showBranch']): ?>
             <label><?= esc(workspace_text('Branch')) ?>

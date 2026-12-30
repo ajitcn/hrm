@@ -39,6 +39,7 @@ final class AttendanceMonthPresenter
     public function pageData(
         array $branch, array $branches, DateTimeImmutable $start, array $report, ?array $latest, array $history,
         array $filters, bool $includeRequests, bool $canReview, ?string $block, int $actor, string $defaultMonth,
+        array $numbers = [],
     ): array {
         $branchId = (int) $branch['id'];
         $period = ['branch' => $branchId, 'month' => $start->format('Y-m')];
@@ -72,9 +73,9 @@ final class AttendanceMonthPresenter
         }
 
         $collection = match ($view) {
-            'employees' => $this->employeeCollection($report['people'], $filters),
+            'employees' => $this->employeeCollection($report['people'], $filters, $numbers),
             'history' => $this->historyCollection($history, $actor, $canReview),
-            default => $this->exceptionsCollection($report['issues'], $filters, $branchId),
+            default => $this->exceptionsCollection($report['issues'], $filters, $branchId, $numbers),
         };
         $page = $filters['page'];
         $pageSize = $view === 'history' ? 10 : 25;
@@ -111,20 +112,27 @@ final class AttendanceMonthPresenter
         ];
     }
 
-    private function exceptionsCollection(array $issues, array $filters, int $branch): array
+    private function exceptionsCollection(array $issues, array $filters, int $branch, array $numbers): array
     {
         $rows = [];
         $search = ['q' => $filters['q'], 'status' => $filters['issue']];
         foreach (array_reverse($issues) as $item) {
-            if (! RecordQuery::applies($search, $item['employee_name'], $item['issue'])) {
+            $number = $numbers[$item['employee_id']] ?? 'Record #' . $item['employee_id'];
+            if (! RecordQuery::applies($search, $item['employee_name'] . ' ' . $number, $item['issue'])) {
                 continue;
             }
             $rows[] = [
                 'name' => $item['employee_name'],
+                'subtitle' => $number,
+                'sessionId' => $item['issue'] === 'missing_checkout' ? (int) $item['ref_id'] : null,
                 'cells' => [['date' => $item['work_date']], ['badge' => self::ISSUES[$item['issue']], 'tone' => 'warning']],
                 'actions' => [[
-                    'label' => 'Open source', 'href' => $this->source($item, $branch), 'icon' => 'file', 'quiet' => true, 'compact' => true,
-                    'ariaLabel' => self::ISSUES[$item['issue']] . ' for ' . $item['employee_name'],
+                    'label' => match ($item['issue']) {
+                        'pending_correction' => 'View correction',
+                        'pending_leave', 'pending_cancellation' => 'Review leave',
+                        default => 'Open source',
+                    }, 'href' => $this->source($item, $branch), 'icon' => 'file', 'quiet' => true, 'compact' => true,
+                    'ariaLabel' => self::ISSUES[$item['issue']] . ' for ' . $item['employee_name'] . ' · ' . $number,
                 ]],
             ];
         }
@@ -135,16 +143,18 @@ final class AttendanceMonthPresenter
         ];
     }
 
-    private function employeeCollection(array $people, array $filters): array
+    private function employeeCollection(array $people, array $filters, array $numbers): array
     {
         uasort($people, static fn (array $left, array $right): int => strnatcasecmp($left['name'], $right['name']));
         $rows = [];
-        foreach ($people as $person) {
-            if (mb_stripos($person['name'], $filters['q']) === false) {
+        foreach ($people as $employeeId => $person) {
+            $number = $numbers[$employeeId] ?? 'Record #' . $employeeId;
+            if (mb_stripos($person['name'] . ' ' . $number, $filters['q']) === false) {
                 continue;
             }
             $rows[] = [
                 'name' => $person['name'],
+                'subtitle' => $number,
                 'cells' => array_map('strval', [$person['recordedDays'], $person['intervals'], $person['leave'], $person['issues']]),
             ];
         }
@@ -187,7 +197,7 @@ final class AttendanceMonthPresenter
     {
         $base = "organization/{$this->companyId}";
         $id = (int) $issue['ref_id'];
-        $query = http_build_query(['branch' => $branch, 'date' => $issue['work_date'], 'q' => $issue['employee_name']]);
+        $query = http_build_query(['branch' => $branch, 'date' => $issue['work_date'], 'employee' => (int) $issue['employee_id']]);
         return match ($issue['issue']) {
             'pending_correction' => site_url("$base/attendance/corrections") . "?request=$id#review-correction-$id",
             'pending_leave', 'pending_cancellation' => site_url("$base/leave") . "?request=$id#review-leave-$id",

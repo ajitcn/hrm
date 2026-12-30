@@ -139,6 +139,13 @@ final class EmploymentLifecycle
     {
         $scope = ['tenant_id' => $employee['tenant_id'], 'company_id' => $employee['company_id']];
         $account = (int) $employee['user_id'];
+        if ($employee['user_id'] === null) {
+            $draft = (new \App\Modules\Employees\Models\EmployeeOnboardingModel($this->db))->unlinked($scope, (int) $employee['id']);
+            if ($draft['invite_id'] !== null) {
+                $admin->revoke($actor, 'hr_invites', (int) $draft['invite_id'], $scope + ['onboarding_id' => $draft['id']], $reason, $now);
+            }
+            return;
+        }
         foreach ((new OrganizationGrantModel($this->db))->activeIdsForAccount($scope, $account) as $grantId) {
             $admin->revoke($actor, 'hr_access_grants', (int) $grantId, $scope + ['user_id' => $account], $reason, $now);
         }

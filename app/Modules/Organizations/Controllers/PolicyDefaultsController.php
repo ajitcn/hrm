@@ -94,6 +94,7 @@ final class PolicyDefaultsController extends OrganizationController
         $scopeName = $branch === null ? 'Whole organization' : plain_label($branch['name']);
         $scopeContext = ['Scope' => $scopeName, 'Settings on' => display_date($date)];
         $summarySources = [];
+        $workTones = [];
         foreach ($summaryKeys as $label => $field) {
             $summarySources[$label] = match (true) {
                 ! array_key_exists($field, $effective) => 'System default',
@@ -101,15 +102,30 @@ final class PolicyDefaultsController extends OrganizationController
                 array_key_exists($field, $settings) => 'Branch override',
                 default => 'Inherited from organization',
             };
+            if ($kind === 'work') {
+                $workTones[$label] = match ($field) {
+                    'minimum_hours', 'wfh_monthly_half_days' => empty($effective[$field]) ? 'disabled' : 'enabled',
+                    'late_grace_minutes' => 'timing',
+                    default => isset($masters[substr($field, 0, -3)][$effective[$field] ?? 0]) ? 'enabled' : 'missing',
+                };
+            }
         }
 
         $history = [];
         $resetUrl = site_url($defaultsPath);
         foreach ($dates as $savedDate) {
             $displayDate = display_date($savedDate);
+            $status = $savedDate === $revisionDate ? ['badge' => 'Applies on selected date', 'active' => true] : '';
+            if ($kind === 'work') {
+                $status = match (true) {
+                    $savedDate === $revisionDate => ['badge' => 'Applies on selected date', 'tone' => 'success'],
+                    $savedDate > $date => ['badge' => 'After selected date', 'tone' => 'info'],
+                    default => ['badge' => 'Earlier revision', 'tone' => 'neutral'],
+                };
+            }
             $history[] = [
                 'name' => $displayDate,
-                'cells' => [$savedDate === $revisionDate ? ['badge' => 'Applies on selected date', 'active' => true] : ''],
+                'cells' => [$status],
                 'actions' => [[
                     'label' => 'View revision',
                     'ariaLabel' => 'View revision effective ' . $displayDate,
@@ -127,8 +143,10 @@ final class PolicyDefaultsController extends OrganizationController
 
         return $this->page(compact('org', 'permissions', 'kind', 'branchId', 'branches', 'today', 'date',
             'settings', 'hours', 'inherited', 'revisionId', 'revisionDate', 'leaveTypes', 'masters', 'assignmentLabels', 'defaultsPath',
-            'summary', 'summarySources', 'scopeContext', 'floatingAllowance', 'revisionCollection', 'resetUrl') + [
+            'summary', 'summarySources', 'summaryKeys', 'workTones', 'scopeContext', 'floatingAllowance', 'revisionCollection', 'resetUrl') + [
                 'section' => 'settings', 'featureView' => 'App\Modules\Organizations\Views\org_policy_defaults',
+                'policyRulesUrl' => $kind === 'leave' && array_diff(['leave', 'leave_manage'], $companyPermissions) === []
+                    ? site_url("organization/$id/leave/policies") : null,
                 'canUseCompanyScope' => $allowedBranches === null,
                 'navigationKey' => $kind === 'leave' ? 'leave-defaults' : 'work-defaults',
                 'activeFilterCount' => (int) ($branchId !== null) + (int) ($date !== $today),

@@ -4,6 +4,8 @@ namespace App\Modules\Attendance\Controllers;
 
 use App\Modules\Attendance\Models\AttendanceReviewModel;
 use App\Modules\Attendance\Services\AttendanceReviewPresenter;
+use App\Modules\Attendance\Services\AttendanceResolution;
+use App\Modules\Access\Services\AdminAccess;
 use App\Modules\Organizations\Controllers\OrganizationController;
 use App\Modules\Work\Services\WorkReportTasks;
 use DateTimeImmutable;
@@ -30,12 +32,21 @@ final class AttendanceReviewController extends OrganizationController
         }, $review->todayByBranch($scope, new DateTimeImmutable(), $branchIds));
         $data = $review->listing($scope, [
             'branch' => $this->request->getGet('branch'),
+            'employee' => $this->request->getGet('employee'),
             'q' => $this->request->getGet('q'),
             'date' => $this->request->getGet('date'),
             'status' => $this->request->getGet('status'),
             'page' => $this->request->getGet('page'),
         ], branchIds: $branchIds);
         $workReportTasks = [];
+        $selectedEmployee = '';
+        if ($data['attendanceFilters']['employee'] !== '') {
+            $selectedEmployee = 'Record #' . $data['attendanceFilters']['employee'];
+            if (isset($data['sessions'][0])) {
+                $first = $data['sessions'][0];
+                $selectedEmployee = $first['employee'] . ' · ' . ($first['employee_number'] ?? $selectedEmployee);
+            }
+        }
         if (in_array('tasks', $permissions, true)) {
             try {
                 [, , , $taskBranches] = $this->authorize($id, 'tasks');
@@ -48,6 +59,11 @@ final class AttendanceReviewController extends OrganizationController
             }
         }
         $presented = (new AttendanceReviewPresenter())->sessions($data['sessions'], $workReportTasks);
+        $actor = (int) auth()->id();
+        $presented['resolutionForms'] = (new AttendanceResolution($db))->attach(
+            $presented['collection'], $org, $scope, $branchIds, $actor, false,
+            AdminAccess::branchesFor(AdminAccess::organizationAccess($actor, $org), 'leave')
+        );
         unset($data['sessions']);
 
         $filters = $data['attendanceFilters'];
@@ -75,6 +91,7 @@ final class AttendanceReviewController extends OrganizationController
             ];
         }
         $filterContext = array_filter([
+            $selectedEmployee,
             $branches[$filters['branch']] ?? '', display_date($filters['date']),
         ], static fn (string $value): bool => $value !== '');
 
@@ -82,6 +99,8 @@ final class AttendanceReviewController extends OrganizationController
             'section' => 'attendance',
             'pageDescription' => 'Review recorded punches and approved corrections by work date and branch.',
             'statusOptions' => AttendanceReviewModel::STATUSES,
+            'selectedEmployee' => $selectedEmployee,
+            'clearEmployeeUrl' => $url('', array_diff_key($appliedFilters, ['employee' => true, 'q' => true])),
             'activeFilterCount' => count($appliedFilters),
             'filterContext' => implode(' · ', $filterContext),
             'openSessionsUrl' => $url('', $branchQuery + ['status' => 'open']),
@@ -105,7 +124,7 @@ final class AttendanceReviewController extends OrganizationController
             return $this->denied();
         }
         $filters = [];
-        foreach (['branch', 'q', 'date', 'status', 'page'] as $key) {
+        foreach (['branch', 'employee', 'q', 'date', 'status', 'page'] as $key) {
             $filters[$key] = $this->request->getGet($key);
         }
         try {

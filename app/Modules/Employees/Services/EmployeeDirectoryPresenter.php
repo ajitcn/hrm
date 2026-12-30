@@ -9,12 +9,35 @@ use App\Modules\Leave\Services\OpeningLeave;
 use App\Modules\Organizations\Services\Administration;
 use App\Modules\Organizations\Services\ContractedHours;
 use App\Modules\Organizations\Services\EmploymentTypes;
+use App\Modules\Payroll\Services\EmployeePayrollProfiles;
+use App\Modules\Payroll\Services\EmployeePayrollProfilePresenter;
+use App\Modules\Payroll\Services\PayrollApplicability;
+use App\Modules\Payroll\Services\SalaryDeductionPresenter;
 use DateTimeImmutable;
 use DateTimeZone;
 
 final class EmployeeDirectoryPresenter
 {
     private const STATUSES = ['Active', 'Notice period', 'Inactive', 'Exited', 'Ready to invite', 'Invitation pending', 'Invitation expired', 'Invitation cancelled'];
+
+    private function newestFirst(array &$records, array $events): void
+    {
+        $created = [];
+        foreach ($events as $event) {
+            $key = $event['employee_id'] === null ? 'draft-' . $event['onboarding_id'] : 'employee-' . $event['employee_id'];
+            $stamp = [$event['occurred_at'], (int) $event['id'], 0];
+            // Activation also emits employee.created. Keep the original onboarding date.
+            if (! isset($created[$key]) || $stamp < $created[$key]) {
+                $created[$key] = $stamp;
+            }
+        }
+        $order = static function (array $row) use ($created): array {
+            $draft = array_key_exists('invite_id', $row);
+            $key = ($draft ? 'draft-' : 'employee-') . $row['id'];
+            return $created[$key] ?? ['', (int) $row['id'], (int) $draft];
+        };
+        usort($records, static fn (array $a, array $b): int => $order($b) <=> $order($a));
+    }
 
     /** Prepare directory display data after the controller has resolved access and fetched records. */
     public function prepare(array $data, string $action, array $query = [], ?array $record = null): array
@@ -52,8 +75,26 @@ final class EmployeeDirectoryPresenter
         $managerOptions = (new ReportingLine($employees))->managerOptions($targetId);
         $employeeNames = array_column($employees, 'name', 'id');
         $formData = compact('action', 'branches', 'catalog', 'available', 'managerOptions');
-        $formData['catalog'] = array_filter($catalog, static fn (array $item): bool =>
-            $item['kind'] !== 'weekly_off' || ! WeeklyOffPattern::isPreset($item['details']));
+        if ($canManagePayroll && isset($data['startingPeriod'])) {
+            $stored = json_decode($data['startingSalary']['starting_profile'] ?? '{}', true, flags: JSON_THROW_ON_ERROR);
+            $values = $stored['applicability'] ?? [];
+            $defaults = PayrollApplicability::values($data['startingDefaults'] ?? null);
+            $formData['startingSetup'] = [
+                'fields' => EmployeePayrollProfiles::COMPONENTS + ['annual_ctc' => 'Annual CTC (optional)'],
+                'amounts' => array_map(EmployeePayrollProfilePresenter::decimal(...), $stored['components'] ?? []),
+                'coverage' => EmployeePayrollProfiles::APPLICABILITY,
+                'inherited' => array_intersect_key($defaults, EmployeePayrollProfiles::APPLICABILITY),
+                'values' => $values,
+                'defaults' => array_map(static fn ($value) => match ($value) {
+                    'yes' => 'Applies', 'no' => 'Does not apply', default => 'Review needed',
+                }, array_intersect_key($defaults, EmployeePayrollProfiles::APPLICABILITY)),
+                'rules' => SalaryDeductionPresenter::editor($values, (int) ($values['pt_branch'] ?? 0),
+                    $defaults, display_month($data['startingPeriod'])),
+            ];
+            if (isset($stored['annual_ctc_minor'])) {
+                $formData['startingSetup']['amounts']['annual_ctc'] = EmployeePayrollProfilePresenter::decimal($stored['annual_ctc_minor']);
+            }
+        }
         $formData['action'] = $record['path'] ?? $action;
         $formData += [
             'bloodGroups' => EmployeeOnboardingProfile::BLOOD_GROUPS,
@@ -88,7 +129,9 @@ final class EmployeeDirectoryPresenter
             'canViewPerformance' => ModuleActionAccess::allows($permissions, 'performance', 'view', false),
         ];
         $records = array_merge($employees, $onboarding);
-        usort($records, static fn ($left, $right) => strnatcasecmp($left['name'], $right['name']));
+        if ($record === null) {
+            $this->newestFirst($records, $data['creationEvents'] ?? []);
+        }
         $departmentLabels = [0 => 'Unassigned'];
         $designationLabels = [0 => 'Unassigned'];
         foreach ($catalog as $item) {
@@ -153,9 +196,14 @@ final class EmployeeDirectoryPresenter
             }
             $exitDate = $isDraft ? null : ($data['exitDates'][$employee['id']] ?? null);
             $noticeDate = $isDraft ? null : ($data['noticeDates'][$employee['id']] ?? null);
+            $unlinked = ! $isDraft && ! isset($employee['user_id']);
+            if ($unlinked) {
+                $employee['invite_id'] = $employee['login_invite_id'] ?? null;
+            }
             $status = match (true) {
                 $isDraft => self::onboardingStatus($employee, $now),
                 $exitDate !== null => 'Exited',
+                $unlinked && $employee['active'] => self::onboardingStatus($employee, $now),
                 $noticeDate !== null => 'Notice period',
                 (bool) $employee['active'] => 'Active',
                 default => 'Inactive',
@@ -169,7 +217,13 @@ final class EmployeeDirectoryPresenter
             };
             $pending = $status === 'Invitation pending';
             $profile = json_decode($employee['onboarding_profile'] ?? '', true) ?: [];
-            $employee['email'] = $isDraft ? $employee['email'] : ($profile['work_email'] ?? $accountEmails[$employee['user_id']] ?? '');
+            if (! $isDraft) {
+                $employee['email'] = $employee['unlinked_email'] ?? $accountEmails[$employee['user_id']] ?? '';
+                $legacy = $profile['work_email'] ?? '';
+                $employee['emailVersion'] = hash('sha256', $employee['email'] . "\0" . $legacy);
+                $employee['canChangeLogin'] = $canInvite && $employee['active'] && $employee['email'] !== '';
+                $employee['previousContact'] = strcasecmp($legacy, $employee['email']) !== 0 ? $legacy : '';
+            }
             $employee['employee_number'] = ($isDraft ? $draftNumbers : $employeeNumbers)[$employee['id']] ?? '';
             $branchId = (int) $employee['branch_id'];
             $departmentId = (int) ($employee['department_id'] ?? 0);
@@ -202,7 +256,7 @@ final class EmployeeDirectoryPresenter
             $today = $branchDate->format('Y-m-d');
             $serviceLength = $this->serviceLength($startDate, $today, $exitDate);
             $probationStatus = $probation['label'];
-            $hasProbation = ! $isDraft && $probation['start'] !== '';
+            $hasProbation = $probation['start'] !== '';
             $probationTermsLocked = $review !== null;
             $probationStart = $probationStatus === 'Probation scheduled'
                 ? DateTimeImmutable::createFromFormat('!Y-m-d', $startDate, $branchDate->getTimezone())
@@ -214,7 +268,7 @@ final class EmployeeDirectoryPresenter
             $profileDialogId = $recordKey . '-profile';
             $editDialogId = $recordKey . '-edit';
             $hasSchedule = $canManageEmployees && ($isDraft || (bool) $employee['active']);
-            $canManageLocation = ! $isDraft && $employee['active'] && $data['actorId'] !== (int) $employee['user_id']
+            $canManageLocation = ($isDraft || ($employee['active'] && $data['actorId'] !== (int) $employee['user_id']))
                 && in_array($branchId, $activeBranchIds, true) && array_key_exists('locationBranchIds', $data)
                 && ($data['locationBranchIds'] === null || in_array($branchId, $data['locationBranchIds'], true));
 
@@ -255,6 +309,22 @@ final class EmployeeDirectoryPresenter
                 unset($formData['managerOptions'][$managerId]);
                 $versions = $data['versions'];
                 $row['schedulePanel'] = $hasSchedule ? $this->schedulePanel($record['path'], $employee, $catalog, $versions, $isDraft) : [];
+                if (! $isDraft && $hasSchedule) {
+                    $last = $versions[0]['effective_date'] ?? '';
+                    $selected = $row['schedulePanel']['fields']['weekly_off']['selected'];
+                    $minimum = $last >= $today
+                        ? (new DateTimeImmutable($last))->modify('+1 day')->format('Y-m-d') : $today;
+                    if (isset($data['lastLockedMonth'])) {
+                        $firstOpen = (new DateTimeImmutable($data['lastLockedMonth']))->modify('first day of next month');
+                        $minimum = max($minimum, $firstOpen->format('Y-m-d'));
+                    }
+                    $formData['weeklyOffEdit'] = [
+                        'selected' => (int) $selected,
+                        'version' => $last . ':' . (int) $selected,
+                        'minimum' => $minimum,
+                        'scheduled' => $last > $today ? display_date($last) : '',
+                    ];
+                }
                 $row['startingSalary'] = [];
                 if (isset($data['startingSalary'])) {
                     $minor = (int) $data['startingSalary']['monthly_minor'];
@@ -306,7 +376,7 @@ final class EmployeeDirectoryPresenter
         unset($filters['status']);
         $url = site_url($action);
         $links = [[
-            'label' => 'All employees', 'count' => array_sum($counts), 'active' => $current === '',
+            'label' => 'All employees', 'count' => array_sum($counts), 'active' => $current === '', 'tone' => 'all',
             'url' => $filters === [] ? $url : $url . '?' . http_build_query($filters),
         ]];
         foreach (self::STATUSES as $status) {
@@ -314,6 +384,13 @@ final class EmployeeDirectoryPresenter
             if ($count > 0 || $status === $current) {
                 $links[] = [
                     'label' => $status, 'count' => $count, 'active' => $status === $current,
+                    'tone' => match ($status) {
+                        'Active' => 'success',
+                        'Ready to invite' => 'info',
+                        'Invitation pending', 'Notice period' => 'warning',
+                        'Exited', 'Invitation expired' => 'danger',
+                        default => 'neutral',
+                    },
                     'url' => $url . '?' . http_build_query($filters + ['status' => $status]),
                 ];
             }

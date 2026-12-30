@@ -8,6 +8,7 @@ use App\Modules\Employees\Models\EmployeeModel;
 use App\Modules\Organizations\Models\OrganizationReadModel;
 use App\Modules\Organizations\Services\Administration;
 use App\Modules\Payroll\Models\PayrollDraftRunModel;
+use App\Modules\Payroll\Models\PayrollApplicabilityModel;
 use App\Modules\Payroll\Models\PayrollFinalRunModel;
 use App\Modules\Payroll\Models\PayrollInputModel;
 use App\Modules\Payroll\Models\PayrollPreparationModel;
@@ -54,10 +55,28 @@ final class PayrollDraftRuns
         }
         $prep = new PayrollPreparation(new PayrollPreparationModel($this->db));
         $people = [];
+        $ptGroups = [];
+        $defaults = PayrollStatutoryPolicies::supports($company)
+            ? PayrollApplicability::values((new PayrollApplicabilityModel($this->db))->defaultsForMonth($scope, $day))
+            : null;
         foreach ($prep->employees($scope, null, $month, $company['currency'], $variable) as $person) {
             $key = $person['record_type'] . ':' . $person['id'];
             $items = $person['isDraft'] ? [] : ($variable[(int) $person['id']] ?? []);
             $people[$key] = $this->person($person, $items, $company['currency']);
+            if ($defaults !== null && isset($people[$key]['salary']['profile'])) {
+                $rules = SalaryDeductions::resolve(
+                    PayrollApplicability::values($person['salary']), $defaults, (int) $person['branch_id'],
+                );
+                // Preserve the original fixed PT snapshot shape for previously captured runs.
+                if (($rules['pt']['basis'] ?? null) === 'fixed') {
+                    $people[$key]['salary']['profile']['ptMinor'] = $rules['pt']['value'];
+                    unset($rules['pt']);
+                }
+                if ($rules) {
+                    $people[$key]['salary']['profile']['deductions'] = $rules;
+                }
+            }
+            $ptGroups[$key] = $person['ptGroup'];
         }
         ksort($people);
 
@@ -85,6 +104,13 @@ final class PayrollDraftRuns
             $approved = $policies->effective($scope, $day, array_values(array_unique(array_column($people, 'branchId'))), country: $company['country']);
             if ($approved !== []) {
                 $snapshot['statutory'] = $approved;
+                // Capture only the classification required by a split PT schedule.
+                foreach ($people as $key => $person) {
+                    if (isset($approved['pt:' . $person['branchId']]['formula']['womenBands'])
+                        && ($person['salary']['profile']['applicability']['pt'] ?? '') === 'yes') {
+                        $snapshot['people'][$key]['ptGroup'] = $ptGroups[$key];
+                    }
+                }
             }
         }
         return $snapshot;
@@ -117,6 +143,9 @@ final class PayrollDraftRuns
             $day = $month->format('Y-m-d');
             $retry = $model->byRequest($scope, $actor, $key);
             if ($retry !== null) {
+                if (isset($retry['removed_at'])) {
+                    throw new DomainException('This draft was removed. Reload payroll to prepare a new draft.');
+                }
                 if ($retry['month_start'] === $day && hash_equals($retry['source_hash'], $expectedHash) && $retry['reason'] === $reason) {
                     return (int) $retry['id'];
                 }
@@ -135,7 +164,7 @@ final class PayrollDraftRuns
                 return (int) $latest['id'];
             }
 
-            $revision = (int) ($latest['revision'] ?? 0) + 1;
+            $revision = $model->nextRevision($scope, $day);
             $id = $model->insert($scope + [
                 'month_start' => $day, 'revision' => $revision, 'prepared_by' => $actor, 'request_key' => $key,
                 'source_hash' => $expectedHash, 'snapshot' => $this->encode($source), 'reason' => $reason, 'recorded_at' => Administration::now(),

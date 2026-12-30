@@ -56,6 +56,15 @@ final class FieldDutyModel extends OrganizationScopedModel
         return [$rows, $count];
     }
 
+    public function plannerDates(array $scope, array $branches, string $from, string $to): array
+    {
+        return $this->scopedRequests($scope, $branches)
+            ->select("$this->table.employee_id, $this->table.starts_on, $this->table.ends_on")
+            ->whereIn("$this->table.status", self::SCHEDULED)
+            ->where(["$this->table.starts_on <=" => $to, "$this->table.ends_on >=" => $from])
+            ->get()->getResultArray();
+    }
+
     public function onDate(array $scope, ?array $branches, string $date, int $branch = 0): array
     {
         $query = $this->visible($scope, $branches)->whereIn("$this->table.status", self::SCHEDULED)

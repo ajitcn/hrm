@@ -12,7 +12,17 @@ final class PayrollStatutoryAmounts
     {
         $key = "employee:$employee";
         $row = $calculation['rows'][$key] ?? [];
-        $flags = $draft['people'][$key]['salary']['profile']['applicability'] ?? [];
+        $profile = $draft['people'][$key]['salary']['profile'] ?? [];
+        $flags = $profile['applicability'] ?? [];
+        $rules = $profile['deductions'] ?? [];
+        $gross = $row['totals']['gross'] ?? 0;
+        $basic = 0;
+        foreach ($row['lines'] ?? [] as $line) {
+            if ($line['kind'] === 'fixed' && $line['label'] === EmployeePayrollProfiles::COMPONENTS['basic']) {
+                $basic = $line['amount'];
+                break;
+            }
+        }
         $schemes = [];
         foreach (PayrollStatutoryPolicies::SCHEMES as $scheme => $label) {
             $scope = $scheme === 'pt' ? ($row['branchId'] ?? 0) : 'company';
@@ -26,7 +36,25 @@ final class PayrollStatutoryAmounts
                 default => null,
             };
             $enabled = $problem === null && $policy['coverage'] === 'configured' && ($scheme === 'tds' || $flag === 'yes');
+            $computed = null;
+            if ($enabled && $scheme === 'pt' && ($policy['formula']['automatic'] ?? false)) {
+                try {
+                    $computed = (new PayrollStatutoryFormula())->calculate(
+                        'pt', $policy['formula'], ['pt_group' => $draft['people'][$key]['ptGroup'] ?? null],
+                        $row['totals']['gross'] ?? -1, $calculation['month'],
+                    );
+                } catch (DomainException $error) {
+                    $problem = $error->getMessage();
+                }
+            }
+            $manual = $enabled && $problem === null && $computed === null;
             $schemes[$scheme] = [
+                'suggested' => $manual && isset($rules[$scheme])
+                    ? SalaryDeductions::amount($rules[$scheme], $gross, $basic)
+                    : ($manual && $scheme === 'pt' ? ($profile['ptMinor'] ?? null) : null),
+                'employerSuggested' => $manual && isset($rules[$scheme . '_employer'])
+                    ? SalaryDeductions::amount($rules[$scheme . '_employer'], $gross, $basic) : null,
+                'computed' => $computed,
                 'label' => $label, 'policy' => $policy, 'problem' => $problem, 'employee' => $enabled,
                 'employer' => $enabled && in_array($scheme, self::CONTRIBUTIONS, true),
             ];
@@ -47,12 +75,16 @@ final class PayrollStatutoryAmounts
         $lines = [];
         foreach ($schemes as $key => $scheme) {
             $line = ['policyId' => $scheme['policy']['id']];
-            if (($automatic[$key]['use'] ?? null) === '1') {
+            // Always use the captured policy and payroll gross for automatic PT, never posted amounts.
+            $computed = $scheme['computed'] ?? null;
+            if ($computed === null && ($automatic[$key]['use'] ?? null) === '1') {
                 $rule = $scheme['policy']['formula'] ?? null;
                 if (! $scheme['employee'] || $rule === null) {
                     throw new DomainException('This employee and policy do not support automatic calculation for ' . $scheme['label'] . '.');
                 }
                 $computed = (new PayrollStatutoryFormula())->calculate($key, $rule, $automatic[$key], $gross, $month);
+            }
+            if ($computed !== null) {
                 $lines[$key] = $line + [
                     'employee' => $computed['employee'], 'employer' => $computed['employer'],
                     'calculation' => array_diff_key($computed, ['employee' => true, 'employer' => true]),
@@ -61,6 +93,10 @@ final class PayrollStatutoryAmounts
             }
             foreach (['employee', 'employer'] as $side) {
                 $raw = $input[$key][$side] ?? null;
+                $suggestion = $scheme[$side === 'employee' ? 'suggested' : 'employerSuggested'] ?? null;
+                if ($raw === null && $suggestion !== null) {
+                    $raw = EmployeePayrollProfilePresenter::decimal($suggestion);
+                }
                 $amount = $scheme[$side] || $raw !== null ? $this->minor($raw) : 0;
                 if (! $scheme[$side] && $amount !== 0) {
                     throw new DomainException('Enter zero for a contribution that is outside the captured applicability.');

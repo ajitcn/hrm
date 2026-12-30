@@ -70,7 +70,7 @@ final class SelfProfilePresenter
                 'Home branch time zone' => $employee['timezone'],
             ],
             'contact' => [
-                'Work email' => ($profile['work_email'] ?? '') ?: $accountEmail,
+                'Work email' => $accountEmail,
                 'Phone' => $profile['phone'] ?? '',
                 'Address' => implode(', ', $address),
             ],

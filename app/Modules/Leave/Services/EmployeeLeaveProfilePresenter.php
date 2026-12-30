@@ -23,7 +23,7 @@ final class EmployeeLeaveProfilePresenter
         $joiningYear = LeavePresenter::year(substr($profile['start_date'] ?? '', 0, 4), $thisYear);
         $year = $draft ? $joiningYear : max($thisYear, $joiningYear);
         if ($draft) {
-            return $this->plannedOpening($employee, $year);
+            return $this->plannedOpening($employee, $year, max($today->format('Y-m-d'), $profile['start_date'] ?? ''));
         }
 
         $allowances = (new LeaveLedgerModel($this->db))->annualAllowance($employee, $year);
@@ -80,9 +80,10 @@ final class EmployeeLeaveProfilePresenter
         ];
     }
 
-    private function plannedOpening(array $employee, int $year): array
+    private function plannedOpening(array $employee, int $year, string $date): array
     {
-        $saved = OpeningLeave::decode($employee['opening_leave_snapshot'] ?? null)['units'] ?? [];
+        $snapshot = OpeningLeave::decode($employee['opening_leave_snapshot'] ?? null);
+        $saved = (new OpeningLeave($this->db))->planned($employee, $snapshot, $date, true)['units'] ?? [];
         $types = (new LeaveTypeModel($this->db))->listForOrganization($employee);
         $rows = [];
         $totalUnits = 0;

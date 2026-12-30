@@ -58,6 +58,26 @@ final class AttendanceReviewModel extends Model
         return $branches;
     }
 
+    /** One lookup for the visible page. A pending request reserves the entire employee work date. */
+    public function correctionCandidates(array $scope, ?array $branches, array $ids): array
+    {
+        if ($ids === [] || $branches === []) {
+            return [];
+        }
+        $query = $this->db->table('hr_attendance_sessions s')
+            ->select('s.id, s.employee_id, s.branch_id, s.work_date, s.in_utc, s.out_utc, s.timezone, e.user_id, e.name, e.branch_id AS home')
+            ->select('p.id AS pending, p.branch_id AS pending_branch')
+            ->join('hr_employees e', 'e.id = s.employee_id AND e.company_id = s.company_id AND e.tenant_id = s.tenant_id')
+            ->join('hr_attendance_corrections p', 'p.tenant_id = s.tenant_id AND p.company_id = s.company_id'
+                . ' AND p.employee_id = s.employee_id AND p.work_date = s.work_date AND p.pending_slot = 1', 'left')
+            ->where(['s.tenant_id' => $scope['tenant_id'], 's.company_id' => $scope['company_id'], 'e.active' => 1])
+            ->whereIn('s.id', $ids);
+        if ($branches !== null) {
+            $query->whereIn('s.branch_id', $branches)->whereIn('e.branch_id', $branches);
+        }
+        return $query->get()->getResultArray();
+    }
+
     public function listing(array $scope, array $input, bool $export = false, ?array $branchIds = null): array
     {
         $branch = filter_var($input['branch'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: '';
@@ -95,6 +115,13 @@ final class AttendanceReviewModel extends Model
                 'c.tenant_id' => $scope['tenant_id'], 'c.company_id' => $scope['company_id'],
                 'c.session_id' => null, 'c.approved_slot' => 1,
             ]);
+        // Restrict both sources before pagination or export. Malformed deep links must never broaden the list.
+        $employee = $input['employee'] ?? '';
+        if ($employee !== '') {
+            $employee = \App\Libraries\RecordQuery::positiveId($employee) ?? 0;
+            $taps->where('s.employee_id', $employee);
+            $approvedWithoutTaps->where('c.employee_id', $employee);
+        }
         $query = $this->db->newQuery()->fromSubquery($taps->unionAll($approvedWithoutTaps), 'attendance_results');
         if ($branchIds !== null) {
             $query->whereIn('branch_id', $branchIds === [] ? [0] : $branchIds);
@@ -131,7 +158,7 @@ final class AttendanceReviewModel extends Model
             'sessions' => array_slice($records, 0, self::PAGE_SIZE),
             'attendanceBranches' => $this->branches($scope, $branchIds)->select('id, name, archived_at')
                 ->orderBy('name')->get()->getResultArray(),
-            'attendanceFilters' => ['branch' => $branch, 'q' => $search, 'date' => $date, 'status' => $status],
+            'attendanceFilters' => ['branch' => $branch, 'q' => $search, 'date' => $date, 'status' => $status, 'employee' => $employee],
             'attendancePage' => $page, 'attendanceHasMore' => count($records) > self::PAGE_SIZE,
         ];
     }

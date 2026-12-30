@@ -11,6 +11,7 @@ use App\Modules\Payroll\Models\PayrollInputModel;
 use App\Modules\Payroll\Services\AdvanceRecoveries;
 use App\Modules\Payroll\Services\PayrollInputPresenter;
 use App\Modules\Payroll\Services\PayrollInputs;
+use App\Modules\Payroll\Services\PayrollSubmission;
 use App\Modules\Payroll\Services\PayrollPreparation;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use DateTimeImmutable;
@@ -38,6 +39,7 @@ final class PayrollInputController extends PayrollOrganizationController
 
         $view = [
             'section' => 'payroll-inputs', 'pageTitle' => 'One-time payroll inputs', 'payrollMenuMonth' => $month->format('Y-m'),
+            'processBranch' => RecordQuery::positiveId($this->request->getGet('branch_id')),
             'pageDescription' => 'Prepare and review one-time earnings, reimbursements and deductions by payroll month.',
             'featureView' => 'App\Modules\Payroll\Views\payroll_inputs',
         ];
@@ -72,6 +74,7 @@ final class PayrollInputController extends PayrollOrganizationController
             $model->queue($scope, $month->format('Y-m-d'), $filters), $branches, $filters,
             $month, $default, $options, $org['currency'], $canCreate, $recovery,
         );
+        $queue['canApproveNow'] = PayrollSubmission::allowed($scope, (int) auth()->id(), $permissions, 'payroll_input_review');
         $primary = $canCreate ? [
             'label' => $queue['editorTitle'], 'href' => '#new-payroll-input', 'icon' => 'plus', 'editor' => true,
         ] : null;
@@ -146,7 +149,7 @@ final class PayrollInputController extends PayrollOrganizationController
         $back = site_url($path) . ($query === [] ? '' : '?' . http_build_query($query)) . '#new-payroll-input';
         try {
             $id = (new PayrollInputs(db_connect()))->create($scope, (int) auth()->id(), $this->request->getPost());
-            return redirect()->to(site_url("$path/$id"))->with('admin_notice', 'Payroll input saved as a draft.');
+            return redirect()->to(site_url("$path/$id"))->with('admin_notice', 'Payroll input saved.');
         } catch (DomainException $error) {
             return redirect()->to($back)->with('admin_error', $error->getMessage());
         } catch (DatabaseException $error) {

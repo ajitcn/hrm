@@ -28,17 +28,32 @@ final class SalaryLoanController extends PayrollOrganizationController
         $path = "organization/$company/payroll/loans";
         $month = PayrollPreparation::month($this->request->getGet('month'), new DateTimeZone($org['timezone']))?->format('Y-m') ?? '';
         $monthQuery = $month === '' ? [] : ['month' => $month];
+        $employeeId = RecordQuery::positiveId($this->request->getGet('employee'));
+        $actor = (int) auth()->id();
+        $options = (new PayrollInputModel())->employeeOptions($scope, $actor);
+        $selectedEmployee = null;
+        if ($this->request->getGet('employee') !== null) {
+            $selectedEmployee = array_column($options, null, 'id')[$employeeId] ?? null;
+            if ($selectedEmployee === null) {
+                return $this->denied();
+            }
+            $monthQuery['employee'] = (string) $employeeId;
+        }
         $returnQuery = $monthQuery === [] ? '' : '?' . http_build_query($monthQuery);
         $q = RecordQuery::search($this->request->getGet('q'));
         $page = min(100000, RecordQuery::positiveId($this->request->getGet('page')) ?? 1);
-        $actor = (int) auth()->id();
-        $query = (new SalaryLoanModel())->directory($scope)->where('e.user_id !=', $actor);
+        $query = (new SalaryLoanModel())->directory($scope)
+            ->groupStart()->where('e.user_id !=', $actor)->orWhere('e.user_id', null)->groupEnd();
+        if ($selectedEmployee !== null) {
+            $query->where('e.id', $employeeId);
+        }
         if ($q !== '') {
             $query->groupStart()->like('e.name', $q)->orLike('hr_salary_loans.reference', $q)->groupEnd();
         }
         $total = $query->countAllResults(false);
         $records = $query->orderBy('hr_salary_loans.id', 'DESC')->get(25, ($page - 1) * 25)->getResultArray();
-        $employees = array_values(array_filter((new PayrollInputModel())->employeeOptions($scope, $actor), static fn (array $employee): bool => (bool) $employee['active']));
+        $employees = array_values(array_filter($selectedEmployee ? [$selectedEmployee] : $options,
+            static fn (array $employee): bool => (bool) $employee['active']));
         $rows = array_map(static fn (array $loan): array => [
             'name' => $loan['employee_name'], 'cells' => [
                 $loan['reference'], $loan['branch_name'], ['date' => $loan['disbursed_on']],
@@ -48,7 +63,13 @@ final class SalaryLoanController extends PayrollOrganizationController
         ], $records);
         $draftRecoveries = ['label' => 'Draft monthly recoveries', 'href' => '#loan-month', 'editor' => true, 'icon' => 'audit', 'quiet' => true];
         return $this->page(compact('org', 'permissions', 'path', 'employees') + [
-            'section' => 'salary-loans', 'pageTitle' => 'Salary loans', 'featureView' => 'App\Modules\Payroll\Views\salary_loan_directory',
+            'section' => 'salary-loans', 'pageTitle' => 'Loans & Deductions', 'featureView' => 'App\Modules\Payroll\Views\salary_loan_directory',
+            'employeeName' => $selectedEmployee['name'] ?? '',
+            'salaryDirectory' => site_url($selectedEmployee ? "organization/$company/employees/$employeeId/payroll"
+                : "organization/$company/payroll/salaries") . ($month === '' ? '' : '?month=' . $month),
+            'inputDirectory' => site_url("organization/$company/payroll/inputs") . ($month === '' ? '' : '?month=' . $month),
+            'allLoans' => site_url($path) . ($month === '' ? '' : '?month=' . $month),
+            'payrollMenuMonth' => $month,
             'selectedMonth' => $month,
             'currency' => $org['currency'],
             'collection' => ['key' => 'salary-loans', 'heading' => 'Approved loan agreements', 'nameColumn' => 'Employee',
@@ -58,8 +79,9 @@ final class SalaryLoanController extends PayrollOrganizationController
                 'resetUrl' => site_url($path) . $returnQuery, 'activeCount' => (int) ($q !== ''), 'hidden' => $monthQuery],
             'pager' => ['page' => $page, 'more' => $page * 25 < $total, 'filters' => $monthQuery + ['q' => $q]],
             'canCreateLoan' => $employees !== [],
-            'primaryRecordAction' => $employees === [] ? $draftRecoveries : ['label' => 'Record salary loan', 'href' => '#loan-new', 'editor' => true, 'icon' => 'plus'],
-            'secondaryRecordActions' => $employees === [] ? [] : [$draftRecoveries],
+            'primaryRecordAction' => $employees === [] ? ($selectedEmployee ? null : $draftRecoveries)
+                : ['label' => 'Record salary loan', 'href' => '#loan-new', 'editor' => true, 'icon' => 'plus'],
+            'secondaryRecordActions' => $employees === [] || $selectedEmployee ? [] : [$draftRecoveries],
         ]);
     }
 
@@ -144,7 +166,13 @@ final class SalaryLoanController extends PayrollOrganizationController
         ];
         $collection = ['key' => 'salary-loan-schedule', 'heading' => 'Recovery schedule', 'nameColumn' => 'Scheduled month',
             'columns' => ['Installment', 'Payroll status'], 'empty' => 'There are no scheduled installments.', 'rows' => $rows, 'meta' => count($rows) . ' installments'];
-        return $this->page(compact('org', 'permissions', 'path', 'back', 'facts', 'editors', 'collection', 'changes') + [
+        $month = PayrollPreparation::month($this->request->getGet('month'), new DateTimeZone($org['timezone']));
+        $filters = $month ? ['month' => $month->format('Y-m')] : [];
+        if (RecordQuery::positiveId($this->request->getGet('employee')) === (int) $loan['employee_id']) {
+            $filters['employee'] = (int) $loan['employee_id'];
+        }
+        $backUrl = site_url($back) . ($filters ? '?' . http_build_query($filters) : '');
+        return $this->page(compact('org', 'permissions', 'path', 'backUrl', 'facts', 'editors', 'collection', 'changes') + [
             'section' => 'salary-loans', 'pageTitle' => 'Salary loan · ' . $loan['reference'], 'featureView' => 'App\Modules\Payroll\Views\salary_loan_detail',
         ]);
     }

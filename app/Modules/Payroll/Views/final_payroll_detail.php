@@ -1,4 +1,4 @@
-<section class="card record-panel">
+<section class="card record-panel payroll-stage-summary">
     <?php ob_start(); ?>
         <?= view('components/record_cell', ['recordCell' => $entry['state']], ['saveData' => false]) ?>
     <?= view('components/record_toolbar', ['toolbar' => ['heading' => 'Run summary', 'controls' => ob_get_clean()]], ['saveData' => false]) ?>
@@ -6,18 +6,23 @@
         'Net pay' => 'success', 'Gross earnings' => 'info', 'Other deductions' => 'warning',
         'Employee statutory deductions' => 'warning',
     ]], ['saveData' => false]) ?>
-    <?php if ($entry['deliveryActions'] !== []): ?>
-        <div class="payroll-run-delivery">
-            <h3>Pay and publish</h3>
-            <div class="workspace-actions">
-                <?= view('components/record_action', ['recordAction' => $entry['deliveryActions'][0]], ['saveData' => false]) ?>
-                <?php if (count($entry['deliveryActions']) > 1): ?>
-                    <?= view('components/action_popup', [
-                        'actions' => array_slice($entry['deliveryActions'], 1),
-                        'actionLabel' => 'More delivery actions', 'triggerLabel' => 'More delivery actions',
-                    ], ['saveData' => false]) ?>
-                <?php endif ?>
-            </div>
+    <?php if ($entry['delivery']): ?>
+        <div class="final-delivery-grid">
+            <?php foreach ($entry['delivery'] as $task): ?>
+                <section id="<?= esc($task['id'], 'attr') ?>" tabindex="-1">
+                    <header>
+                        <?= view('components/icon', ['icon' => $task['icon']], ['saveData' => false]) ?>
+                        <h3><?= esc($task['title']) ?></h3>
+                        <?= view('components/record_cell', ['recordCell' => $task['status']], ['saveData' => false]) ?>
+                    </header>
+                    <p><?= esc($task['note']) ?></p>
+                    <?php if ($task['status']['date']): ?>
+                        <strong><?= esc($task['status']['date']) ?></strong>
+                    <?php elseif ($task['action']): ?>
+                        <?= view('components/record_action', ['recordAction' => $task['action']], ['saveData' => false]) ?>
+                    <?php endif ?>
+                </section>
+            <?php endforeach ?>
         </div>
     <?php endif ?>
     <details>
@@ -49,15 +54,27 @@
     <section class="card org-editor" id="<?= esc($editor['id'], 'attr') ?>" data-record-editor tabindex="-1">
         <h2><?= esc($editor['label']) ?></h2>
         <?= form_open($entry['path'], ['class' => 'stack', 'autocomplete' => 'off'], ['action' => $editor['action']]) ?>
-            <p><?= esc($entry['title']) ?> · Net payroll <?= esc($entry['totals']['Net pay']) ?></p>
+            <div class="final-action-summary">
+                <span><?= esc($entry['title']) ?></span>
+                <strong>Net payroll · <?= esc($entry['totals']['Net pay']) ?></strong>
+            </div>
             <?php if ($editor['action'] === 'locked'): ?>
-                <p>This fixes the amounts and source versions. Later corrections use a linked adjustment.</p>
+                <label class="pay-select-run">
+                    <input type="checkbox" name="lock_selection" value="<?= esc($entry['lockSelection'], 'attr') ?>" required>
+                    <span>Select all employees (<?= (int) $entry['lockCount'] ?>) · Entire run, including other pages and filtered rows</span>
+                </label>
+                <p>Locking fixes the amounts and source versions. It does not send payments. Later corrections use a linked adjustment.</p>
             <?php elseif ($editor['action'] === 'publish'): ?>
-                <p>Employees will be able to open their own generated payslips.</p>
+                <p>Publish to all <?= (int) $entry['lockCount'] ?> employees in this run, including employees hidden by filters. Each employee can open only their own payslip. Payment status stays unchanged.</p>
             <?php elseif ($editor['action'] === 'settle'): ?>
-                <label><?= esc(workspace_text('Confirmed payment date')) ?><input type="text" data-date-picker="date" name="paid_on" required></label>
-                <label><?= esc(workspace_text('Confirmed total')) ?> (<?= esc($org['currency']) ?>)<input name="amount" inputmode="decimal" maxlength="17" required></label>
-                <label><?= esc(workspace_text('External reconciliation reference')) ?><input name="reference" maxlength="100" required></label>
+                <p>Confirm the full amount against your bank record. This records an external payment and does not transfer money or publish payslips.</p>
+                <div class="field-pair">
+                    <label><?= esc(workspace_text('Confirmed payment date')) ?><input type="text" data-date-picker="date" name="paid_on" data-max="<?= esc($entry['today'], 'attr') ?>" required></label>
+                    <label><?= esc(workspace_text('Confirmed total')) ?> (<?= esc($org['currency']) ?>)<input name="amount" inputmode="decimal" maxlength="17" pattern="[0-9]{1,14}([.][0-9]{1,2})?" required></label>
+                </div>
+                <label><?= esc(workspace_text('External reconciliation reference')) ?><input name="reference" maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9._\/\-]{0,99}" required>
+                    <small>Start with a letter or digit. Use letters, digits, periods, underscores, slashes or hyphens.</small>
+                </label>
             <?php endif ?>
             <label><?= esc(workspace_text('Reason')) ?><textarea name="reason" maxlength="250" rows="3" required></textarea></label>
             <div class="workspace-actions">

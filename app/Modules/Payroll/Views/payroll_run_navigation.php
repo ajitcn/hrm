@@ -1,3 +1,5 @@
+<details class="payroll-version-links">
+<summary>Links for this draft and attendance version</summary>
 <nav class="card payroll-run-navigation" aria-label="Payroll run steps">
     <span class="payroll-run-period"><?= esc($runNavigation['period']) ?></span>
     <ol>
@@ -12,3 +14,4 @@
         <?php endforeach ?>
     </ol>
 </nav>
+</details>

@@ -32,16 +32,21 @@ final class PayrollWeeklyOff
     ): array
     {
         $period = ['from' => $month->format('Y-m-d'), 'to' => $month->modify('last day of this month')->format('Y-m-d')];
-        $off = $hours = $issues = [];
-        if (! (new PolicyDefaultsModel($this->db))->hasHoursPolicy($scope, $period['to'])
+        $off = $hours = $issues = $leaveReview = [];
+        $evidence = $sheet === null ? null : json_decode($sheet['evidence_json'], true, flags: JSON_THROW_ON_ERROR);
+        $individual = $employee !== null && $sheet !== null && ($evidence['leavePay'] ?? 'review') === 'review';
+        if (! $individual && ! (new PolicyDefaultsModel($this->db))->hasHoursPolicy($scope, $period['to'])
             && ! (new EmployeeScheduleModel($this->db))->hasPatternBefore($scope, $period['to'], WeeklyOffPattern::SATURDAY_PRESET, $employee)) {
-            return compact('off', 'hours', 'issues');
+            return compact('off', 'hours', 'issues', 'leaveReview');
         }
         $branches = array_column((new OrganizationReadModel($this->db))->branches($scope), null, 'id');
-        $receipts = $sheet === null ? null : json_decode($sheet['evidence_json'], true, flags: JSON_THROW_ON_ERROR)['branches'];
+        $receipts = $evidence['branches'] ?? null;
         foreach ((new AttendanceRegister($this->db))->rows($scope, $branches, $period, $now, $employee) as $row) {
             $id = $row['employeeId'];
             $day = (int) substr($row['date'], 8);
+            if ($individual && $row['leave']) {
+                $leaveReview[$id][$day] = true;
+            }
             if ($row['presetWeeklyOff']) {
                 $off[$id][$day] = true;
             }
@@ -58,6 +63,6 @@ final class PayrollWeeklyOff
                 ];
             }
         }
-        return compact('off', 'hours', 'issues');
+        return compact('off', 'hours', 'issues', 'leaveReview');
     }
 }

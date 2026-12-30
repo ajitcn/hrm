@@ -30,9 +30,14 @@ final class PayrollStatutoryReconciliationPresenter
             }
             $id = (int) substr($key, strlen('employee:'));
             $entry = $entries[$id] ?? null;
-            $state = $entry['state'] ?? ($this->amounts->ready(
-                $this->amounts->requirements($context['source'], $context['calculation'], $id),
-            ) ? 'missing' : 'blocked');
+            $requirements = $this->amounts->requirements($context['source'], $context['calculation'], $id);
+            $state = $entry['state'] ?? ($this->amounts->ready($requirements) ? 'missing' : 'blocked');
+            $saved = $entry === null ? [] : $this->amounts->lines($entry);
+            $pt = $saved['pt']['employee'] ?? $requirements['pt']['computed']['employee'] ?? null;
+            $ptLabel = $this->money($pt);
+            if ($pt === null && isset($requirements['pt']['suggested'])) {
+                $ptLabel = $this->money($requirements['pt']['suggested']) . ' (suggested)';
+            }
             $counts['employees']++;
             $before = $row['totals']['beforeStatutory'];
             $reviewed = $state === 'approved' ? $this->amounts->totals($entry, $before) : [];
@@ -46,10 +51,16 @@ final class PayrollStatutoryReconciliationPresenter
             if (! RecordQuery::applies($filter, "$name {$row['branch']}", $state)) {
                 continue;
             }
+            $deduction = $this->money($reviewed['employee'] ?? null);
+            if ($state === 'missing') {
+                $deduction = $this->projectedDeductions($requirements, $before);
+            } elseif ($state === 'pending') {
+                $deduction = $this->money(array_sum(array_column($saved, 'employee'))) . ' (pending)';
+            }
             $rows[] = [
                 'name' => $name,
                 'cells' => [
-                    ['badge' => $row['branch']], $this->money($before), $this->money($reviewed['employee'] ?? null),
+                    ['badge' => $row['branch']], $this->money($before), $ptLabel, $deduction,
                     $this->money($reviewed['employer'] ?? null), $this->money($reviewed['balance'] ?? null),
                     ['badge' => $states[$state], 'active' => $state === 'approved'],
                 ],
@@ -72,10 +83,26 @@ final class PayrollStatutoryReconciliationPresenter
             'pager' => ['page' => $page, 'more' => count($rows) > $offset + 25, 'filters' => $filter],
             'collection' => [
                 'key' => 'statutory-reconciliation', 'heading' => 'Employee reconciliation', 'nameColumn' => 'Employee',
-                'columns' => ['Home branch', 'Balance before statutory deductions', 'Employee deductions', 'Employer contributions', 'Draft balance', 'Status'],
+                'columns' => ['Home branch', 'Before statutory', 'Professional tax', 'Employee deductions', 'Employer contributions', 'Draft balance', 'Status'],
                 'empty' => 'No calculated employees match these filters.', 'meta' => count($visible) . ' on this page', 'rows' => $visible,
             ],
         ];
+    }
+
+    private function projectedDeductions(array $schemes, int $before): string
+    {
+        $total = 0;
+        foreach ($schemes as $scheme) {
+            if (! $scheme['employee']) {
+                continue;
+            }
+            $amount = $scheme['computed']['employee'] ?? $scheme['suggested'] ?? null;
+            if ($amount === null) {
+                return 'Needs input';
+            }
+            $total += $amount;
+        }
+        return $this->money($total) . ($total > $before ? ' (exceeds balance)' : ' (estimated)');
     }
 
     public function employee(int $employee, array $row, array $schemes, array $history, array $actions, DateTimeZone $zone, ?string $block): array
@@ -92,7 +119,7 @@ final class PayrollStatutoryReconciliationPresenter
             ];
         }
         foreach ($schemes as $key => &$scheme) {
-            $line = $savedLines[$key] ?? null;
+            $line = $savedLines[$key] ?? $scheme['computed'] ?? null;
             $scheme['employeeAmount'] = $this->money($line['employee'] ?? null);
             $scheme['employerAmount'] = $this->money($line['employer'] ?? null);
             $scheme['employeeInput'] = $line === null ? '' : EmployeePayrollProfilePresenter::decimal($line['employee']);
@@ -100,6 +127,19 @@ final class PayrollStatutoryReconciliationPresenter
             $scheme['calculation'] = $this->calculationDetails($line['calculation'] ?? []);
             $scheme['policyLabel'] = $scheme['policy'] === null ? '' : 'Version #' . $scheme['policy']['id'];
             $scheme['applicability'] = $scheme['problem'] ?? ($scheme['employee'] ? 'Record verified amount' : 'No amount in scope');
+            if ($line === null && isset($scheme['suggested'])) {
+                $scheme['employeeInput'] = EmployeePayrollProfilePresenter::decimal($scheme['suggested']);
+                $scheme['employeeAmount'] = $this->money($scheme['suggested']);
+                $scheme['applicability'] = 'Salary deduction · Verify before submitting';
+            }
+            if ($line === null && isset($scheme['employerSuggested'])) {
+                $scheme['employerInput'] = EmployeePayrollProfilePresenter::decimal($scheme['employerSuggested']);
+                $scheme['employerAmount'] = $this->money($scheme['employerSuggested']);
+            }
+            if (isset($scheme['computed'])) {
+                $scheme['applicability'] = 'Automatic · ' . $scheme['policy']['jurisdiction']
+                    . ' · Gross ' . $this->money($scheme['computed']['wage']);
+            }
         }
         unset($scheme);
         $before = $row['totals']['beforeStatutory'];

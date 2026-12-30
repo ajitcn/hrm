@@ -19,7 +19,21 @@ final class ConfidentialCaseModel extends OrganizationScopedModel
     public function inbox(array $scope, string $field, int $actor, array $reviewBranches = []): array
     {
         $table = $this->table;
-        $query = $this->inOrganization($scope)->select("$table.id, $table.status, $table.assignee_id, $table.branch_id, $table.submitted_at, $table.updated_at, b.name AS branch_name, b.timezone")
+        return $this->inboxQuery($scope, $field, $actor, $reviewBranches)
+            ->select("$table.id, $table.status, $table.assignee_id, $table.branch_id, $table.submitted_at, $table.updated_at, b.name AS branch_name, b.timezone")
+            ->orderBy("$table.updated_at", 'DESC')->orderBy("$table.id", 'DESC')->get()->getResultArray();
+    }
+
+    public function hasInboxCases(array $scope, string $field, int $actor, array $reviewBranches = []): bool
+    {
+        return $this->inboxQuery($scope, $field, $actor, $reviewBranches)
+            ->select("$this->table.id")->get(1)->getRowArray() !== null;
+    }
+
+    private function inboxQuery(array $scope, string $field, int $actor, array $reviewBranches): BaseBuilder
+    {
+        $table = $this->table;
+        $query = $this->inOrganization($scope)
             ->join('hr_branches b', "b.id = $table.branch_id AND b.tenant_id = $table.tenant_id AND b.company_id = $table.company_id");
         match ($field) {
             'employee' => $query->where("$table.employee_id", $actor),
@@ -32,7 +46,7 @@ final class ConfidentialCaseModel extends OrganizationScopedModel
         if (in_array($field, ['review', 'shared'], true) && ! in_array(null, $reviewBranches, true)) {
             $query->whereIn("$table.branch_id", $reviewBranches ?: [0]);
         }
-        return $query->orderBy("$table.updated_at", 'DESC')->orderBy("$table.id", 'DESC')->get()->getResultArray();
+        return $query;
     }
 
     public function metadata(array $scope, int $id): ?array

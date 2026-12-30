@@ -22,6 +22,17 @@ final class PayrollAttendanceEventModel extends OrganizationScopedModel
             ->where('sheet_id', $sheet)->orderBy('version', 'DESC')->get()->getResultArray();
     }
 
+    public function lockById(array $scope, int $id): ?array
+    {
+        return $this->inOrganization($scope)->select('payload')->where(['id' => $id, 'action' => 'locked'])
+            ->get(1)->getRowArray();
+    }
+
+    public function wasLocked(array $scope, int $sheet): bool
+    {
+        return $this->inOrganization($scope)->where(['sheet_id' => $sheet, 'action' => 'locked'])->countAllResults() > 0;
+    }
+
     public function lockedVersion(array $scope, int $sheet, int $version): ?array
     {
         return $this->inOrganization($scope)->where(['sheet_id' => $sheet, 'version' => $version, 'action' => 'locked'])->get(1)->getRowArray();

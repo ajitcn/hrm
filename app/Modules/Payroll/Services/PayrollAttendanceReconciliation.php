@@ -41,13 +41,13 @@ final class PayrollAttendanceReconciliation
         return [$record, (new PayrollDraftRuns($this->db))->read($record)];
     }
 
-    public function workflow(array $scope, int $draftId, int $actor, string $action, int $expected, string $reason, DateTimeImmutable $now): void
+    public function workflow(array $scope, int $draftId, int $actor, string $action, int $expected, string $reason, DateTimeImmutable $now, ?string $leavePay = null): void
     {
         if (! in_array($action, ['open', 'lock', 'restart', 'reopen'], true) || $reason === '' || mb_strlen($reason) > 250) {
             throw new DomainException('Select a worksheet action and enter a reason of up to 250 characters.');
         }
         $admin = new Administration($this->db);
-        $admin->write(function () use ($scope, $draftId, $actor, $action, $expected, $reason, $now, $admin): void {
+        $admin->write(function () use ($scope, $draftId, $actor, $action, $expected, $reason, $now, $admin, $leavePay): void {
             $organizations = new OrganizationReadModel($this->db);
             $organizations->lock($scope);
             // Payroll attendance and payslip changes use the same employee row locks.
@@ -79,6 +79,12 @@ final class PayrollAttendanceReconciliation
             if ($action !== 'reopen' && $evidence['block'] !== null) {
                 throw new DomainException($evidence['block']);
             }
+            if ($action !== 'lock' && $leavePay !== null) {
+                if (! isset(PayrollDayAutomation::LEAVE[$leavePay])) {
+                    throw new DomainException('Choose how approved leave should be treated.');
+                }
+                $evidence['leavePay'] = $leavePay;
+            }
             if ($action === 'open') {
                 $values = [
                     'draft_id' => $draftId, 'month_start' => $month, 'cycle' => 1, 'version' => 1, 'active_slot' => null,
@@ -86,6 +92,9 @@ final class PayrollAttendanceReconciliation
                 ];
                 $sheet = ['id' => (int) $this->sheets->insert($scope + $values)] + $values;
                 $this->recordEvent($admin, $scope, $sheet, 'opened', $actor, $reason, null);
+                if ($leavePay !== null) {
+                    $this->prepare($scope, $actor, $snapshot, $sheet, $evidence, $now, $admin);
+                }
                 return;
             }
 
@@ -98,6 +107,9 @@ final class PayrollAttendanceReconciliation
                 throw new DomainException('The worksheet changed. Reload it before continuing.');
             }
             $this->recordEvent($admin, $scope, $values + $sheet, $this->eventName($action), $actor, $reason, $payload);
+            if ($action !== 'lock' && $leavePay !== null) {
+                $this->prepare($scope, $actor, $snapshot, $values + $sheet, $evidence, $now, $admin);
+            }
         });
     }
 
@@ -140,13 +152,129 @@ final class PayrollAttendanceReconciliation
             if ($current !== $revision || ! in_array($action, $this->lineActions($last, $actor, $canReview, $subject), true)) {
                 throw new DomainException('This line changed or its action is unavailable.');
             }
-            $id = $this->lines->insert($scope + $values + [
-                'sheet_id' => $sheet['id'], 'cycle' => $cycle, 'candidate_key' => $candidate, 'revision' => $revision + 1,
-                'state' => $state, 'actor_id' => $actor, 'reason' => $reason, 'recorded_at' => Administration::now(),
-            ]);
-            $admin->record($actor, 'payroll_attendance.line_' . $state, (int) $id, $scope, null, [
-                'sheet_id' => (int) $sheet['id'], 'cycle' => $cycle, 'revision' => $revision + 1, 'state' => $state,
-            ]);
+            $this->recordLine($admin, $scope, $sheet, $candidate, $revision, $values, $state, $actor, $reason);
+        });
+    }
+
+    private function recordLine(
+        Administration $admin, array $scope, array $sheet, string $candidate, int $revision,
+        array $values, string $state, int $actor, string $reason,
+    ): void {
+        $cycle = (int) $sheet['cycle'];
+        $id = $this->lines->insert($scope + $values + [
+            'sheet_id' => $sheet['id'], 'cycle' => $cycle, 'candidate_key' => $candidate, 'revision' => $revision + 1,
+            'state' => $state, 'actor_id' => $actor, 'reason' => $reason, 'recorded_at' => Administration::now(),
+        ]);
+        $admin->record($actor, 'payroll_attendance.line_' . $state, (int) $id, $scope, null, [
+            'sheet_id' => (int) $sheet['id'], 'cycle' => $cycle, 'revision' => $revision + 1, 'state' => $state,
+        ]);
+    }
+
+    private function prepare(
+        array $scope, int $actor, array $snapshot, array $sheet, array $evidence, DateTimeImmutable $now, Administration $admin,
+    ): void {
+        $results = (new PayrollDayAutomation($this->db))->calculate($scope, $snapshot, $evidence, $now);
+        $self = (new EmployeeModel($this->db))->idForAccount($scope, $actor);
+        $reason = 'Calculated from attendance and days off. Approved leave: ' . PayrollDayAutomation::LEAVE[$evidence['leavePay']];
+        $values = [];
+        foreach ($results as $key => $result) {
+            if (isset($result['values']) && (int) $snapshot['people'][$key]['id'] !== $self) {
+                $values[$key] = $result['values'];
+            }
+        }
+        $this->saveAutomatic($scope, $actor, $sheet, $evidence, $values, $reason, $admin);
+    }
+
+    private function saveAutomatic(
+        array $scope, int $actor, array $sheet, array $evidence, array $records, string $reason, Administration $admin,
+    ): void {
+        foreach ($records as $key => $values) {
+            $this->recordLine($admin, $scope, $sheet, $key, 0, $values + ['prepared_by' => $actor], 'pending', $actor, $reason);
+            $evidence['automatic'][$key] = true;
+        }
+        if (isset($evidence['automatic']) && $this->encode($evidence) !== $sheet['evidence_json']
+            && ! $this->sheets->revise($scope, $sheet, ['evidence_json' => $this->encode($evidence)])) {
+            throw new DomainException('Worksheet changed. Reload payable days.');
+        }
+    }
+
+    public function queue(array $scope, int $actor, bool $review, array $snapshot, array $sheet, array $lines): array
+    {
+        $baseline = json_decode($sheet['evidence_json'], true, flags: JSON_THROW_ON_ERROR);
+        $results = (new PayrollDayAutomation($this->db))->calculate($scope, $snapshot, $baseline, new DateTimeImmutable());
+        $self = (new EmployeeModel($this->db))->idForAccount($scope, $actor);
+        $approve = $prepare = $exceptions = [];
+        $waiting = $units = 0;
+        foreach ($results as $key => $result) {
+            $line = $lines[$key] ?? null;
+            if (($line['state'] ?? '') === 'approved') {
+                continue;
+            }
+            $own = ! $snapshot['people'][$key]['draft'] && (int) $snapshot['people'][$key]['id'] === $self;
+            if ($line === null && isset($result['values']) && ! $own) {
+                $prepare[$key] = $result['values'];
+            } elseif ($line !== null && isset($baseline['automatic'][$key], $result['values']) && (int) $line['revision'] === 1
+                && $line['state'] === 'pending' && $this->sameLine($line, $result['values'])) {
+                if ($review && ! $own && (int) $line['prepared_by'] !== $actor) {
+                    $approve[$key] = (int) $line['id'];
+                    $units += (int) $line['payable_units'];
+                } else {
+                    $waiting++;
+                }
+            } else {
+                $exceptions[$key] = match (true) {
+                    $own => 'Another administrator must handle this record',
+                    ($line['state'] ?? '') === 'returned' => 'Returned for correction',
+                    ($line['state'] ?? '') === 'pending' => 'Individual decision required',
+                    default => implode(' · ', array_unique($result['issues'])),
+                };
+            }
+        }
+        $hash = hash('sha256', $this->encode([$sheet['id'], $sheet['cycle'], $baseline['hash'], $prepare, $approve]));
+        return compact('prepare', 'approve', 'exceptions', 'waiting', 'hash') + [
+            'days' => PayrollAttendanceDays::label($units),
+            'leave' => PayrollDayAutomation::LEAVE[$baseline['leavePay'] ?? 'review'],
+        ];
+    }
+
+    public function batch(array $scope, int $draftId, int $actor, string $action, string $hash, string $reason): void
+    {
+        if (! in_array($action, ['prepare_all', 'approve_all'], true) || trim($reason) === '' || mb_strlen($reason) > 250) {
+            throw new DomainException('Choose an action and enter a reason.');
+        }
+        $admin = new Administration($this->db);
+        $admin->write(function () use ($scope, $draftId, $actor, $action, $hash, $reason, $admin): void {
+            (new OrganizationReadModel($this->db))->lock($scope);
+            (new EmployeeModel($this->db))->lockOrganizationForPayroll($scope);
+            [$company, $permissions] = $this->requireScope($scope, $actor);
+            $review = in_array(self::REVIEW, $permissions, true);
+            [, $snapshot] = $this->draft($scope, $draftId);
+            $sheet = $this->sheets->forDraft($scope, $draftId);
+            if (! $sheet || $sheet['active_slot'] !== null || ($action === 'approve_all' && ! $review)
+                || $this->sheets->hasFiledPayslip($scope, $snapshot['month'])) {
+                throw new DomainException('This payroll action is unavailable.');
+            }
+            $now = new DateTimeImmutable();
+            $baseline = json_decode($sheet['evidence_json'], true, flags: JSON_THROW_ON_ERROR);
+            $fresh = (new PayrollAttendanceEvidence($this->db))->assess($scope, $company, $snapshot, $actor, $now);
+            if ($fresh['block'] !== null || ! hash_equals($baseline['hash'], $fresh['hash'])) {
+                throw new DomainException('Attendance evidence changed. Refresh the worksheet before continuing.');
+            }
+            $lines = $this->lines->current($scope, $sheet);
+            $queue = $this->queue($scope, $actor, $review, $snapshot, $sheet, $lines);
+            if (! hash_equals($queue['hash'], $hash) || ! $queue[$action === 'prepare_all' ? 'prepare' : 'approve']) {
+                throw new DomainException('These records have changed or were already processed. Reload payable days.');
+            }
+            if ($action === 'prepare_all') {
+                $this->saveAutomatic($scope, $actor, $sheet, $baseline, $queue['prepare'], $reason, $admin);
+                return;
+            }
+            foreach ($queue['approve'] as $key => $id) {
+                $values = array_intersect_key($lines[$key], array_flip([
+                    'day_codes', 'eligible_units', 'leave_units', 'absence_units', 'payable_units', 'prepared_by',
+                ]));
+                $this->recordLine($admin, $scope, $sheet, $key, 1, $values, 'approved', $actor, $reason);
+            }
         });
     }
 
@@ -160,6 +288,39 @@ final class PayrollAttendanceReconciliation
             $model->lockForChange($scope, (int) $person['id']);
         }
         return (int) $model->requireInOrganization($scope, (int) $person['id'])['user_id'];
+    }
+
+    /** Continue the current task without mixing preparation and independent review. */
+    public function nextCandidate(array $scope, int $draftId, int $actor, string $action): ?string
+    {
+        [, $permissions] = $this->requireScope($scope, $actor);
+        $sheet = $this->sheets->forDraft($scope, $draftId);
+        if ($sheet === null || $sheet['active_slot'] !== null) {
+            return null;
+        }
+
+        [, $snapshot] = $this->draft($scope, $draftId);
+        $lines = $this->lines->current($scope, $sheet);
+        $canReview = in_array(self::REVIEW, $permissions, true);
+        $queue = $this->queue($scope, $actor, $canReview, $snapshot, $sheet, $lines);
+        return $this->findCandidate($scope, array_intersect_key($snapshot['people'], $queue['exceptions']), $lines, $actor, $action, $canReview);
+    }
+
+    public function findCandidate(array $scope, array $people, array $lines, int $actor, string $action, bool $canReview): ?string
+    {
+        foreach ($people as $key => $person) {
+            $last = $lines[$key] ?? null;
+            $state = $last['state'] ?? null;
+            $needsWork = $action === 'submit' ? ($state === null || $state === 'returned') : $state === 'pending';
+            if (! $needsWork || ($state === 'pending' && (! $canReview || (int) $last['prepared_by'] === $actor))) {
+                continue;
+            }
+            $allowed = $this->lineActions($last, $actor, $canReview, $this->subjectAccount($scope, $person));
+            if (in_array($action, $allowed, true)) {
+                return $key;
+            }
+        }
+        return null;
     }
 
     public function lineActions(?array $last, int $actor, bool $canReview, ?int $subject): array
@@ -185,10 +346,16 @@ final class PayrollAttendanceReconciliation
         $current = $this->lines->current($scope, $sheet);
         $month = AttendanceMonthReview::start(substr($sheet['month_start'], 0, 7), $evidence['timezone']);
         $calendar = (new PayrollWeeklyOff($this->db))->calendar($scope, $month, $now, sheet: $sheet);
+        $automatic = empty($baseline['automatic']) ? []
+            : (new PayrollDayAutomation($this->db))->calculate($scope, $snapshot, $baseline, $now);
         $frozen = [];
         foreach ($snapshot['people'] as $key => $person) {
             if (($current[$key]['state'] ?? '') !== 'approved') {
                 throw new DomainException('Every candidate needs a separate review before the period can be locked.');
+            }
+            if (isset($baseline['automatic'][$key]) && (int) $current[$key]['revision'] === 2
+                && (! isset($automatic[$key]['values']) || ! $this->sameLine($current[$key], $automatic[$key]['values']))) {
+                throw new DomainException('Automatic payable days changed. Restart the review before locking.');
             }
             if (! $person['draft'] && $current[$key]['day_codes'] !== null) {
                 // Require a new review if effective schedules changed after the reviewed line was saved.
@@ -229,6 +396,8 @@ final class PayrollAttendanceReconciliation
             if (! $person['draft'] && ($input['mode'] ?? null) === 'include') {
                 $employee = (int) $person['id'];
                 $calendar = (new PayrollWeeklyOff($this->db))->calendar($scope, $month, new DateTimeImmutable(), $employee, $sheet);
+                // Neither a blanket fill nor an hours rule decides the pay treatment of mixed leave.
+                $calculator->requireLeaveDecisions($input, $calendar['leaveReview'][$employee] ?? []);
                 $input = $calculator->applyWeeklyOff($input, $calendar['off'][$employee] ?? []);
                 foreach ($calendar['issues'][$employee] ?? [] as $day => $issue) {
                     if (($input['days'][$day] ?? '') !== 'outside') {

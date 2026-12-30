@@ -55,17 +55,22 @@ final class AccountPassword
         });
 
         session()->regenerate(true);
-        self::bind($actor, $replacement);
+        self::bind($actor, $replacement, (string) $user->email);
     }
 
-    public static function bind(int $actor, string $hash): void
+    public static function bind(int $actor, string $hash, string $email): void
     {
-        session()->set('hrm_credential', hash('sha256', $actor . ':' . $hash));
+        session()->set('hrm_credential', self::fingerprint($actor, $hash, $email));
     }
 
     public static function matches(User $user): bool
     {
         $hash = $user->getPasswordHash();
-        return $hash && hash_equals(hash('sha256', $user->id . ':' . $hash), (string) session('hrm_credential'));
+        return $hash && hash_equals(self::fingerprint((int) $user->id, $hash, (string) $user->email), (string) session('hrm_credential'));
+    }
+
+    private static function fingerprint(int $actor, string $hash, string $email): string
+    {
+        return hash('sha256', $actor . ':' . $hash . ':' . strtolower($email));
     }
 }

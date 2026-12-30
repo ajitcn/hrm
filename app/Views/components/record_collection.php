@@ -1,5 +1,7 @@
 <?php
 $responsiveRows = ! empty($collection['responsiveRows']);
+// List and Cards share the same escaped default cells within this render only.
+$defaultCells = [];
 ob_start();
 ?>
     <?= $collection['navigation'] ?? '' ?>
@@ -27,7 +29,7 @@ ob_start();
                     </tr>
                 </thead>
                 <tbody<?= $responsiveRows ? ' role="rowgroup"' : '' ?>>
-                    <?php foreach ($collection['rows'] as $row): ?>
+                    <?php foreach ($collection['rows'] as $rowKey => $row): ?>
                         <tr<?= $responsiveRows ? ' role="row"' : '' ?>>
                             <th scope="row"<?= $responsiveRows ? ' role="rowheader"' : '' ?>><?php if (isset($collection['identityView'])): ?>
                                     <?= view($collection['identityView'], ['row' => $row], ['saveData' => false]) ?>
@@ -36,6 +38,8 @@ ob_start();
                                         <?= view('components/icon', ['icon' => $collection['identityIcon']], ['saveData' => false]) ?>
                                         <span><?= esc($row['name']) ?></span>
                                     </span>
+                                <?php elseif (isset($row['nameHref'])): ?>
+                                    <a href="<?= esc($row['nameHref'], 'attr') ?>"><?= esc($row['name']) ?></a>
                                 <?php else: ?><?= esc($row['name']) ?><?php endif ?>
                                 <?php if (! isset($collection['identityView'])): ?>
                                     <?php if (isset($collection['subtitleView'])): ?>
@@ -46,7 +50,13 @@ ob_start();
                                 <?php endif ?>
                             </th>
                             <?php foreach ($row['cells'] as $index => $cell): ?>
-                                <td<?= $responsiveRows ? ' role="cell" data-column="' . esc(workspace_text($collection['columns'][$index]), 'attr') . '"' : '' ?>><?= view($collection['cellViews'][$index] ?? 'components/record_cell', ['recordCell' => $cell], ['saveData' => false]) ?></td>
+                                <?php
+                                $cellHtml = view($collection['cellViews'][$index] ?? 'components/record_cell', ['recordCell' => $cell], ['saveData' => false]);
+                                if (! isset($collection['cardView']) && ! isset($collection['cellViews'][$index])) {
+                                    $defaultCells[$rowKey][$index] = $cellHtml;
+                                }
+                                ?>
+                                <td<?= $responsiveRows ? ' role="cell" data-column="' . esc(workspace_text($collection['columns'][$index]), 'attr') . '"' : '' ?>><?= $cellHtml ?></td>
                             <?php endforeach ?>
                             <?php if (empty($collection['readOnly'])): ?>
                                 <td class="record-action-column<?= empty($row['actions']) ? ' record-action-empty' : '' ?>"<?= $responsiveRows ? ' role="cell"' : '' ?>>
@@ -68,7 +78,7 @@ ob_start();
             </table>
         </div>
         <ul class="org-record-items record-directory-cards" data-record-cards hidden>
-            <?php foreach ($collection['rows'] as $row): ?>
+            <?php foreach ($collection['rows'] as $rowKey => $row): ?>
                 <?php if (isset($collection['cardView'])): ?>
                     <?= view($collection['cardView'], ['row' => $row], ['saveData' => false]) ?>
                     <?php continue ?>
@@ -78,7 +88,11 @@ ob_start();
                         <strong><?= esc($row['name']) ?></strong>
                     <?php else: ?>
                         <div>
-                            <strong><?= esc($row['name']) ?></strong>
+                            <?php if (isset($row['nameHref'])): ?>
+                                <strong><a href="<?= esc($row['nameHref'], 'attr') ?>"><?= esc($row['name']) ?></a></strong>
+                            <?php else: ?>
+                                <strong><?= esc($row['name']) ?></strong>
+                            <?php endif ?>
                             <?php if (isset($collection['subtitleView'])): ?>
                                 <?= view($collection['subtitleView'], ['row' => $row], ['saveData' => false]) ?>
                             <?php else: ?>
@@ -91,7 +105,7 @@ ob_start();
                             <?php foreach ($row['cells'] as $index => $cell): ?>
                                 <div>
                                     <dt><?= esc(workspace_text($collection['columns'][$index])) ?></dt>
-                                    <dd><?= view($collection['cellViews'][$index] ?? 'components/record_cell', ['recordCell' => $cell], ['saveData' => false]) ?></dd>
+                                    <dd><?= $defaultCells[$rowKey][$index] ?? view($collection['cellViews'][$index], ['recordCell' => $cell], ['saveData' => false]) ?></dd>
                                 </div>
                             <?php endforeach ?>
                         </dl>

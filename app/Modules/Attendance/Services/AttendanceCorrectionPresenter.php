@@ -45,7 +45,7 @@ final class AttendanceCorrectionPresenter
             'proposedStart' => $clock($request['in_utc']),
             'proposedEnd' => $clock($request['out_utc']),
             'typeLabel' => AttendanceCorrectionType::label($request),
-            'reasonLabel' => $offboarding ? 'Offboarding reason' : 'Employee’s reason',
+            'reasonLabel' => isset($request['staff_submitted_by']) ? 'Reviewer’s reason' : ($offboarding ? 'Offboarding reason' : 'Employee’s reason'),
             'personalStatus' => self::STATUS_LABELS[$request['status']] ?? ucfirst($request['status']),
             'statusTone' => match ($request['status']) {
                 'approved' => 'success',
@@ -92,7 +92,7 @@ final class AttendanceCorrectionPresenter
             ];
             $editors[] = $request + [
                 'editorId' => $id,
-                'canDecide' => (int) ($request['offboarding_submitted_by'] ?? 0) !== $actor,
+                'canDecide' => (int) ($request['offboarding_submitted_by'] ?? $request['staff_submitted_by'] ?? 0) !== $actor,
                 'ownRequest' => (int) $request['user_id'] === $actor,
                 'selfReviewed' => (int) ($request['reviewer_id'] ?? 0) === (int) $request['user_id'],
             ];

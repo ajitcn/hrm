@@ -21,6 +21,16 @@ $request->setMethod('GET');
 $request->setGlobal('get', ['scheme' => 'pf']);
 $initWork($statutoryController);
 $settingsMarkup = $statutoryController->index($company)->getBody();
+$indiaEditor = new App\Modules\Payroll\Services\PayrollStatutoryPresenter($statutoryPath, new DateTimeZone('Asia/Kolkata'));
+$otherEditor = new App\Modules\Payroll\Services\PayrollStatutoryPresenter($statutoryPath, new DateTimeZone('Asia/Dhaka'), ['tds' => 'Employment income withholding']);
+$templates = $indiaEditor->form([], null)['presets'];
+check(str_contains($settingsMarkup, 'name="submission_state"') && str_contains($settingsMarkup, 'name="approval_reason"')
+    && str_contains($settingsMarkup, 'data-india-presets=') && isset($templates['pf'], $templates['esi'], $templates['tds'])
+    && ! isset($templates['pt']) && ! isset($templates['esi'][0]['wage_limit']) && $otherEditor->form([], null)['presets'] === [],
+    'India templates are isolated from Bangladesh and do not assume a state or cap ESI wages');
+check($indiaEditor->form([], ['scheme' => 'pf', 'coverage' => 'configured', 'effective_month' => '2026-12-01',
+    'employee_rate_units' => 25000, 'source_reference' => 'Existing reference', 'terms' => 'Existing terms'])['presets'] === [],
+    'A copied policy keeps its own terms');
 check(str_contains($settingsMarkup, 'id="statutory-propose" data-record-editor')
     && str_contains($settingsMarkup, 'data-statutory-policy') && str_contains($settingsMarkup, '<details class="filter-panel">'),
     'Statutory policies use the standard settings layout, closed filters and centered editor');
@@ -89,8 +99,9 @@ check(json_decode($statutoryAjax->getBody(), true)['location'] === site_url("$st
     'Proposal AJAX submission preserves decimal inputs and replays the same proposal');
 $expectInputFailure(fn () => $statutoryService->propose($attendanceScope, $reviewer, array_replace($statutoryForm, ['terms' => 'Changed terms'])),
     'Reusing a submission key with different terms is refused');
-$expectInputFailure(fn () => $statutoryService->decide($attendanceScope, $reviewer, $pfVersion, 'approved', 'Self review'),
-    'A preparer cannot approve their own statutory proposal');
+check(in_array('approved', $statutoryService->actions($pfRow, $reviewer, ['payroll_statutory_manage', 'payroll_statutory_review']), true)
+    && ! in_array('approved', $statutoryService->actions($pfRow, $reviewer, ['payroll_statutory_manage']), true),
+    'Organization admin can approve own policy only with review permission');
 $expectInputFailure(fn () => $statutoryService->decide($otherScope, $reconActor, $pfVersion, 'approved', 'Foreign review'),
     'Approval is scoped to the authorized tenant and company');
 check($statutoryModel->effective($attendanceScope, '2002-09-01', []) === [], 'Pending terms never become effective');
@@ -117,8 +128,15 @@ check(json_decode($decisionAjax->getBody(), true)['location'] === site_url("$sta
 $expectInputFailure(fn () => $statutoryService->decide($attendanceScope, $reconActor, $pendingDuplicate, 'approved', $decisionReason),
     'Competing proposals cannot replace a version the reviewer has yet to review');
 $statutoryService->decide($attendanceScope, $reconActor, $pendingDuplicate, 'returned', 'Use the approved basis');
+$ptForm += ['submission_state' => 'approved', 'approval_reason' => $decisionReason];
 $ptVersion = $statutoryService->propose($attendanceScope, $reviewer, $ptForm);
-$statutoryService->decide($attendanceScope, $reconActor, $ptVersion, 'approved', $decisionReason);
+check($statutoryModel->record($attendanceScope, $ptVersion)['state'] === 'approved', 'HR may approve on policy submission');
+$statutoryService->decide($attendanceScope, $reviewer, $ptVersion, 'approved', $decisionReason);
+$selfDecision = $db->table('hr_admin_audit')->where($attendanceScope + [
+    'subject_id' => $ptVersion, 'action' => 'payroll_statutory.approved',
+])->get()->getRowArray();
+check(json_decode($selfDecision['after_json'], true)['self_approved'], 'Statutory self-approval is audited');
+require __DIR__ . '/professional-tax-smoke.php';
 $esiVersion = $statutoryService->propose($attendanceScope, $reviewer, array_replace($statutoryForm, [
     'scheme' => 'esi', 'formula' => '', 'source_reference' => 'Synthetic source ESI pending', 'request_key' => bin2hex(random_bytes(16)),
 ]));

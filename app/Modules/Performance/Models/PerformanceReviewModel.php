@@ -7,6 +7,14 @@ use App\Models\OrganizationScopedModel;
 final class PerformanceReviewModel extends OrganizationScopedModel
 {
     protected $table = 'hr_performance_reviews';
+
+    public function protectsSalary(array $employee, int $salaryId): bool
+    {
+        return $this->inOrganization($employee)->where('employee_id', $employee['id'])
+            ->groupStart()->where('salary_id', $salaryId)->orWhere('base_salary_id', $salaryId)->groupEnd()
+            ->whereIn('state', ['approved', 'pending'])->countAllResults() > 0;
+    }
+
     public const PAGE_SIZE = 25;
 
     public function reviewerSelectionAvailable(): bool
@@ -44,7 +52,7 @@ final class PerformanceReviewModel extends OrganizationScopedModel
             ->join('hr_branches b', 'b.id = e.branch_id AND b.tenant_id = e.tenant_id AND b.company_id = e.company_id')
             ->join('hr_employee_numbers n', 'n.employee_id = e.id AND n.tenant_id = e.tenant_id AND n.company_id = e.company_id', 'left')
             ->where(['e.tenant_id' => $scope['tenant_id'], 'e.company_id' => $scope['company_id'], 'e.active' => 1])
-            ->where('e.user_id !=', $actor)
+            ->groupStart()->where('e.user_id !=', $actor)->orWhere('e.user_id', null)->groupEnd()
             ->orderBy('e.name')->orderBy('e.id')->get()->getResultArray();
     }
 

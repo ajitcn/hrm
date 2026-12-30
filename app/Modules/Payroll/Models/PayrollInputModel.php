@@ -93,7 +93,8 @@ final class PayrollInputModel extends OrganizationScopedModel
         return $this->db->table('hr_employees e')->select('e.id, e.name, e.active, b.name AS branch_name, n.number')
             ->join('hr_branches b', 'b.id = e.branch_id AND b.tenant_id = e.tenant_id AND b.company_id = e.company_id')
             ->join('hr_employee_numbers n', 'n.employee_id = e.id AND n.tenant_id = e.tenant_id AND n.company_id = e.company_id', 'left')
-            ->where(['e.tenant_id' => $scope['tenant_id'], 'e.company_id' => $scope['company_id'], 'e.user_id !=' => $actor])
+            ->where(['e.tenant_id' => $scope['tenant_id'], 'e.company_id' => $scope['company_id']])
+            ->groupStart()->where('e.user_id !=', $actor)->orWhere('e.user_id', null)->groupEnd()
             ->orderBy('e.active', 'DESC')->orderBy('e.name')->orderBy('e.id')->get()->getResultArray();
     }
 

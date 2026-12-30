@@ -41,6 +41,7 @@ final class LeaveSetupController extends LeaveController
             'path' => $path, 'recordView' => $view,
             'tabs' => [
                 ...($branches === null ? [['label' => 'Leave types', 'href' => $url, 'current' => $view === 'types']] : []),
+                ...($branches === null ? [['label' => 'Policy rules', 'href' => site_url("organization/$companyId/leave/policies"), 'current' => false]] : []),
                 ['label' => 'Employee balances', 'href' => $data['balanceUrl'] ?? $url . '?view=balances', 'current' => $view === 'balances'],
             ],
         ]);

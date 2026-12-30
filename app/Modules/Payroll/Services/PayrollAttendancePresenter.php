@@ -9,7 +9,7 @@ use App\Modules\Attendance\Services\ContractWorkday;
 
 final class PayrollAttendancePresenter
 {
-    private const VIEWS = ['lines' => 'Employee reconciliation', 'branches' => 'Branch evidence', 'history' => 'Lock history'];
+    private const VIEWS = ['exceptions' => 'Exceptions', 'lines' => 'All employees', 'branches' => 'Branch evidence', 'history' => 'Lock history'];
     private const SHEET_ACTIONS = [
         'open' => ['Open worksheet', 'plus'],
         'lock' => ['Lock payroll attendance', 'key'],
@@ -32,14 +32,14 @@ final class PayrollAttendancePresenter
         $view = $input['view'] ?? '';
         return [
             'q' => RecordQuery::search($input['q'] ?? null),
-            'view' => is_string($view) && isset(self::VIEWS[$view]) ? $view : 'lines',
+            'view' => is_string($view) && isset(self::VIEWS[$view]) ? $view : 'exceptions',
             'page' => min(100000, RecordQuery::positiveId($input['page'] ?? null) ?? 1),
         ];
     }
 
     public function workbook(
         array $draft, array $snapshot, ?array $sheet, array $lines, array $history, array $evidence, array $filters,
-        ?int $archived, bool $filed, ?int $other, bool $canReview,
+        ?int $archived, bool $filed, ?int $other, bool $canReview, ?array $queue = null,
     ): array {
         $baseline = $sheet === null ? null : json_decode($sheet['evidence_json'], true, flags: JSON_THROW_ON_ERROR);
         $stale = $archived === null && $sheet !== null && ($evidence['block'] !== null || ! hash_equals($baseline['hash'], $evidence['hash']));
@@ -61,11 +61,36 @@ final class PayrollAttendancePresenter
         }
         $actions = $this->actions($actions, self::SHEET_ACTIONS, 'sheet');
         $params = $archived === null ? [] : ['version' => (string) $archived];
-        $tabs = [];
+        $tabs = $batchActions = $exceptions = [];
+        if ($queue !== null) {
+            foreach ($queue['exceptions'] as $key => $issue) {
+                $exceptions[$key] = $snapshot['people'][$key];
+                $exceptions[$key]['checks'] = [$issue];
+            }
+            foreach (['approve' => 'Approve all eligible', 'prepare' => 'Calculate remaining'] as $key => $label) {
+                if ($queue[$key]) {
+                    $batchActions[] = [
+                        'label' => $label . ' (' . count($queue[$key]) . ')', 'icon' => 'audit', 'editor' => true,
+                        'key' => $key . '_all', 'href' => '#sheet-' . $key . '_all',
+                    ];
+                }
+            }
+        } elseif ($filters['view'] === 'exceptions') {
+            $filters['view'] = 'lines';
+        }
         foreach (self::VIEWS as $key => $label) {
+            if ($key === 'exceptions') {
+                if ($queue === null) {
+                    continue;
+                }
+                $label .= ' (' . count($exceptions) . ')';
+            }
             $tabs[] = ['label' => $label, 'active' => $filters['view'] === $key, 'url' => $this->url($this->path, $params + ['view' => $key])];
         }
         $collection = match ($filters['view']) {
+            'exceptions' => [
+                'heading' => 'Exceptions to review', 'empty' => $filters['q'] ? 'No matching exceptions.' : 'No exceptions to review.',
+            ] + $this->lines($exceptions, $lines, true, null, $filters['q'], true),
             'branches' => $this->branches($evidence['branches'], substr($snapshot['month'], 0, 7), $filters['q']),
             'history' => $this->history($history, $filters['q']),
             default => $this->lines($snapshot['people'], $lines, $sheet !== null, $archived, $filters['q']),
@@ -75,7 +100,24 @@ final class PayrollAttendancePresenter
         $collection['rows'] = array_slice($collection['rows'], $offset, 25);
         $collection['meta'] = count($collection['rows']) . ' on this page';
         return [
-            'title' => substr($snapshot['month'], 0, 7) . " · Draft {$draft['revision']}",
+            'batchPeople' => $queue === null ? [] : array_map(static fn ($key) => [
+                'name' => trim($snapshot['people'][$key]['number'] . ' ' . $snapshot['people'][$key]['name']),
+                'branch' => $snapshot['people'][$key]['branch'],
+                'days' => PayrollAttendanceDays::label($lines[$key]['payable_units']),
+            ], array_keys($queue['approve'])),
+            'queue' => $queue, 'batchActions' => $batchActions,
+            'tone' => match (true) {
+                $stale, $evidence['block'] !== null => 'danger',
+                $locked, $archived !== null => 'success',
+                $sheet === null => 'warning',
+                default => 'info',
+            },
+            'progress' => $total > 0 ? (int) floor(100 * $approved / $total) : 0,
+            'remaining' => max(0, $total - $approved),
+            'employeesUrl' => $this->url($this->path, $params + ['view' => 'lines']),
+            'exceptionsUrl' => $this->url($this->path, $params + ['view' => 'exceptions']),
+            'exceptionCount' => count($exceptions),
+            'title' => display_month(substr($snapshot['month'], 0, 7)) . " · Draft {$draft['revision']}",
             'status' => $archived !== null ? "Lock version $archived" : ($locked ? 'Locked' : ($sheet === null ? 'Worksheet pending' : 'In reconciliation')),
             'cycle' => (int) ($sheet['cycle'] ?? 0), 'version' => (int) ($sheet['version'] ?? 0),
             'approved' => $approved, 'total' => $total, 'stale' => $stale, 'block' => $evidence['block'], 'filed' => $filed,
@@ -92,11 +134,12 @@ final class PayrollAttendancePresenter
 
     public function line(
         string $key, array $person, array $snapshot, array $sheet, ?array $latest, array $history,
-        array $keys, ?int $version, array $offDays = [], array $hours = [], array $issues = [],
+        array $keys, ?int $version, array $offDays = [], array $hours = [], array $issues = [], array $suggested = [],
+        array $leaveReview = [],
     ): array
     {
         $month = AttendanceMonthReview::start(substr($snapshot['month'], 0, 7), $snapshot['timezone']);
-        $values = $latest === null ? [] : json_decode($latest['day_codes'] ?? 'null', true, flags: JSON_THROW_ON_ERROR);
+        $values = $latest === null ? $suggested : json_decode($latest['day_codes'] ?? 'null', true, flags: JSON_THROW_ON_ERROR);
         $calendar = [];
         $minutes = [];
         for ($day = 1; $day <= (int) $month->format('t'); $day++) {
@@ -120,7 +163,8 @@ final class PayrollAttendancePresenter
                 'day' => $day, 'label' => $month->setDate((int) $month->format('Y'), (int) $month->format('m'), $day)->format('D j'),
                 'code' => $code, 'status' => PayrollAttendanceDays::LABELS[$code] ?? '',
                 'isWeeklyOff' => isset($offDays[$day]),
-                'editorCode' => $editorCode, 'hoursOptions' => $options,
+                'reviewLeave' => isset($leaveReview[$day]),
+                'editorCode' => isset($leaveReview[$day]) && $code === '' ? '' : $editorCode, 'hoursOptions' => $options,
                 'hoursLabel' => $rule === null ? ($issues[$day] ?? null) : $rule['status'] . ' · '
                     . AttendanceRegisterSummary::duration($rule['minutes'])
                     . (isset($rule['comparison']) ? ' · ' . ContractWorkday::summary($rule['comparison']) : '')
@@ -153,7 +197,7 @@ final class PayrollAttendancePresenter
         ];
     }
 
-    private function lines(array $people, array $lines, bool $opened, ?int $version, string $q): array
+    private function lines(array $people, array $lines, bool $opened, ?int $version, string $q, bool $exceptions = false): array
     {
         $rows = [];
         foreach ($people as $key => $person) {
@@ -165,16 +209,18 @@ final class PayrollAttendancePresenter
             $totals = $line === null ? ['', '', '', ''] : array_values($this->totals($line));
             $rows[] = [
                 'name' => $person['name'] . ($person['number'] ? ' · ' . $person['number'] : ''),
-                'cells' => [
-                    ['badge' => $person['branch']], $this->statusCell($state),
+                'cells' => $exceptions ? [
+                    ['badge' => $person['branch'], 'tone' => 'info'], implode(' · ', $person['checks']), $this->statusCell($state),
+                ] : [
+                    ['badge' => $person['branch'], 'tone' => 'info'], $this->statusCell($state),
                     ...$totals, $person['checks'],
                 ],
-                'actions' => $opened ? [$this->link('Open line', $this->url($this->path . '/people/' . rawurlencode($key), $version === null ? [] : ['version' => $version]))] : [],
+                'actions' => $opened ? [$this->link($exceptions ? 'Review' : 'Open line', $this->url($this->path . '/people/' . rawurlencode($key), $version === null ? [] : ['version' => $version]))] : [],
             ];
         }
         return [
             'key' => 'payroll-attendance-lines', 'heading' => 'Employee reconciliation', 'nameColumn' => 'Employee',
-            'columns' => ['Home branch', 'Review', 'Eligible days', 'Unpaid leave', 'Unpaid absence', 'Payable days', 'Payroll input checks'],
+            'columns' => $exceptions ? ['Branch', 'Needs attention', 'Status'] : ['Branch', 'Review', 'Eligible days', 'Unpaid leave', 'Unpaid absence', 'Payable days', 'Input checks'],
             'rows' => $rows, 'readOnly' => ! $opened, 'empty' => 'No employees match this filter.',
         ];
     }
@@ -210,7 +256,11 @@ final class PayrollAttendancePresenter
             }
             $rows[] = [
                 'name' => $name, 'cells' => [
-                    ucfirst($item['action']), (string) $item['cycle'], 'Account #' . $item['actor_id'],
+                    ['badge' => ucfirst($item['action']), 'tone' => match ($item['action']) {
+                        'locked' => 'success',
+                        'reopened', 'restarted' => 'warning',
+                        default => 'info',
+                    }], (string) $item['cycle'], 'Account #' . $item['actor_id'],
                     $item['reason'], $item['recorded_at'],
                 ],
                 'actions' => $item['action'] === 'locked' ? [$this->link('View lock', $this->url($this->path, ['version' => $item['version']]))] : [],
@@ -237,7 +287,8 @@ final class PayrollAttendancePresenter
     {
         return ['badge' => $this->label($state), 'tone' => match ($state) {
             'approved' => 'success',
-            'pending', 'returned' => 'warning',
+            'pending' => 'warning',
+            'returned' => 'danger',
             default => 'neutral',
         }];
     }

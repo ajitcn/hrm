@@ -259,6 +259,9 @@ final class AttendanceRegister
             'absenceUnits' => $facts['absenceUnits'], 'late' => $facts['late'],
             'hoursComparison' => $facts['hoursComparison'], 'hoursIssue' => $facts['hoursIssue'],
             'early' => $facts['earlyDeparture'], 'leave' => $leave !== null,
+            'leavePortion' => $facts['leave']['portion'] ?? null,
+            'remotePortion' => $facts['remotePortion'],
+            'holiday' => $facts['holiday'] !== null,
             'presetWeeklyOff' => $facts['presetWeeklyOff'],
             'details' => implode(' · ', array_filter([
                 $leave === null ? null : "Leave $leave", $facts['holiday'], $remote === null ? null : "WFH $remote",

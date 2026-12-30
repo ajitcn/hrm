@@ -62,7 +62,7 @@ final class EmployeeDeductionPlanModel extends OrganizationScopedModel
             ->join('hr_employees e', "e.id = $table.employee_id AND e.tenant_id = $table.tenant_id AND e.company_id = $table.company_id")
             ->where(["$table.closed_at" => null, "$table.cancelled_at" => null])
             ->where("$table.approved_at !=", null)->where("$table.final_month <", $currentMonth)
-            ->where('e.user_id !=', $actor);
+            ->groupStart()->where('e.user_id !=', $actor)->orWhere('e.user_id', null)->groupEnd();
         if ($branch !== null) {
             $query->where('e.branch_id', $branch);
         }

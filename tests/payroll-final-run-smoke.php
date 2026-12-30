@@ -21,7 +21,10 @@ try {
     $switchCaseActor($orgAdmin);
     $request->setMethod('GET');
     $initWork($finalController);
-    check(str_contains($finalController->proposal($company, $statDraftId, $statCalcId)->getBody(), 'id="submit-final-payroll" data-record-editor'),
+    $proposalHtml = $finalController->proposal($company, $statDraftId, $statCalcId)->getBody();
+    check(str_contains($proposalHtml, 'id="submit-final-payroll" data-record-editor')
+        && str_contains($proposalHtml, 'aria-current="step">Review &amp; lock')
+        && str_contains($proposalHtml, 'class="payroll-checks"'),
         'Final payroll uses the centered submission editor');
     $finalForm = ['key' => bin2hex(random_bytes(16)), 'source_hash' => $snapshots->fingerprint($finalSnapshot), 'reason' => 'Synthetic payroll reviewed'];
     $request->setMethod('POST');
@@ -31,13 +34,22 @@ try {
     $request->removeHeader('X-HRM-Form');
     $run = $finalModel->request($attendanceScope, $reviewer, $finalForm['key']);
     $firstId = (int) $run['id'];
+    $summaryPage = new App\Modules\Payroll\Controllers\PayrollPreparationController();
+    $initWork($summaryPage);
+    $request->setMethod('GET')->setGlobal('get', ['month' => substr($finalSnapshot['month'], 0, 7), 'view' => 'summary']);
+    $pendingPay = $summaryPage->index($company)->getBody();
+    check(str_contains($pendingPay, 'Awaiting separate approval') && str_contains($pendingPay, 'INR 26803.69')
+        && str_contains($pendingPay, 'Unpaid days') && ! str_contains($pendingPay, 'Continue to Pay &amp; slips'),
+        'A pending payroll shows the verified proposed net amount without enabling settlement');
+    $request->setGlobal('get', []);
+    $request->setMethod('POST');
     check(json_decode($finalAjax->getBody(), true)['location'] === site_url("$finalPath/$firstId")
         && $finalRuns->submit($attendanceScope, $statDraftId, $statCalcId, $reviewer, $finalForm['key'], $finalForm['source_hash'], $finalForm['reason'], $testNow) === $firstId,
         'Final AJAX submission and replay identify the same pending run');
     $expectInputFailure(fn () => $finalRuns->submit(
         $attendanceScope, $statDraftId, $statCalcId, $reviewer, bin2hex(random_bytes(16)), $finalForm['source_hash'], $finalForm['reason'], $testNow,
     ), 'A company month cannot have two active final runs');
-    $approveFinal = ['reason' => 'Synthetic independent final review'];
+    $approveFinal = ['reason' => 'Synthetic independent final review', 'lock_selection' => $finalForm['source_hash']];
     $expectInputFailure(fn () => $finalRuns->change($attendanceScope, $firstId, $reviewer, 'locked', $approveFinal, $testNow),
         'A final run preparer cannot lock their own submission');
     $expectInputFailure(fn () => $finalRuns->change($otherScope, $firstId, $reconActor, 'locked', $approveFinal, $testNow),
@@ -51,9 +63,41 @@ try {
     $freshFinal = $buildFinal();
     $id = $finalRuns->submit($attendanceScope, $statDraftId, $statCalcId, $reviewer, bin2hex(random_bytes(16)), $snapshots->fingerprint($freshFinal),
         'Synthetic payroll resubmission', $testNow);
+    $expectInputFailure(fn () => $finalRuns->change($attendanceScope, $id, $reconActor, 'locked',
+        ['lock_selection' => ''] + $approveFinal, $testNow), 'Lock requires selection of the displayed run');
+    $approveFinal['lock_selection'] = $snapshots->fingerprint($freshFinal);
     $finalRuns->change($attendanceScope, $id, $reconActor, 'locked', $approveFinal, $testNow);
     $finalRuns->change($attendanceScope, $id, $reconActor, 'locked', $approveFinal, $testNow);
+    $request->setMethod('GET')->setGlobal('get', ['month' => substr($finalSnapshot['month'], 0, 7), 'view' => 'summary']);
+    $lockedPay = $summaryPage->index($company)->getBody();
+    check(str_contains($lockedPay, 'Continue to Pay &amp; slips') && str_contains($lockedPay, 'Locked')
+        && str_contains($lockedPay, 'Net pay'), 'The locked payroll links to the existing payment and payslip page');
+    $request->setGlobal('get', []);
+    $request->setMethod('POST');
     $lockedRun = $finalModel->record($attendanceScope, $id);
+    $deliveryPeriod = $lockedRun['month_start'];
+    $deliveryCounts = $finalModel->registerCounts($attendanceScope, $deliveryPeriod);
+    check($deliveryCounts['unreconciled'] === 1 && $deliveryCounts['unpublished'] === 1
+        && count($finalModel->register($attendanceScope, 'unpublished', $deliveryPeriod, 0)) === 1
+        && $finalModel->register(['tenant_id' => $attendanceScope['tenant_id'], 'company_id' => 999999], 'unpublished', $deliveryPeriod, 0) === [],
+        'Delivery queues count only locked runs in the selected company and month');
+    $request->setMethod('GET')->setGlobal('get', ['state' => 'unreconciled', 'month' => substr($deliveryPeriod, 0, 7)]);
+    $initWork($finalController);
+    $deliveryHtml = html_entity_decode($finalController->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    check(str_contains($deliveryHtml, '#delivery-settle') && str_contains($deliveryHtml, '#delivery-publish')
+        && str_contains($deliveryHtml, 'Payment not recorded'), 'Locked runs link to both delivery tasks');
+    $request->setMethod('POST')->setGlobal('get', []);
+    $lockedSalary = (new App\Modules\Payroll\Models\PayrollPreparationModel($db))
+        ->salaries($attendanceScope, null, $attendancePeriod . '-01')[$workEmployee['id']];
+    try {
+        (new App\Modules\Payroll\Services\PayrollApplicability($db))->save($attendanceScope, $reviewer, [
+            'revision' => '0', 'profile_id' => (string) $lockedSalary['profile_id'], 'effective_month' => $attendancePeriod,
+            'pf' => 'no', 'esi' => 'yes', 'pt' => 'no', 'reason' => 'Test locked month protection',
+        ], $workEmployee);
+        throw new LogicException('Locked coverage changed');
+    } catch (DomainException $error) {
+        check(str_contains($error->getMessage(), 'locked payroll'), 'Final payroll blocks statutory changes to a locked month');
+    }
     check($lockedRun['state'] === 'locked' && $snapshots->read($lockedRun) === $freshFinal
         && (new App\Modules\Payroll\Models\PayrollFinalEmployeeModel($db))->contains($attendanceScope, $id, $subject),
         'Final approval freezes the verified run and indexes its exact employee roster');
@@ -70,6 +114,10 @@ try {
     $initWork($printedController);
     check($printedController->mine($id)->getStatusCode() === 404, 'Employees cannot open unpublished generated payslips');
     $finalRuns->change($attendanceScope, $id, $reviewer, 'publish', ['reason' => 'Synthetic release authorization'], $testNow);
+    check($finalModel->register($attendanceScope, 'unpublished', $deliveryPeriod, 0) === []
+        && count($finalModel->register($attendanceScope, 'published', $deliveryPeriod, 0)) === 1
+        && $finalModel->registerCounts($attendanceScope, $deliveryPeriod)['unreconciled'] === 1,
+        'Publishing payslips does not mark payments as reconciled');
     $initWork($printedController);
     $publishedSlip = $printedController->mine($id)->getBody();
     check(str_contains($publishedSlip, 'INR 26803.69') && str_contains($publishedSlip, 'Employee statutory deduction'),

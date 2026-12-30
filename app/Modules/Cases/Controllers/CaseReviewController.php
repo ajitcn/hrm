@@ -31,33 +31,37 @@ final class CaseReviewController extends CaseController
         }
         $path = "organization/$companyId/cases";
         $url = site_url($path);
+        $cases = new ConfidentialCaseModel();
+        $assignedBranches = array_column($reviewGrants, 'branch_id');
         $queues = [];
         if ($sharedGrants !== []) {
             $queues['shared'] = ['url' => $url, 'label' => 'Shared queue', 'audience' => 'shared'];
         }
-        if ($canReview) {
+        // A filter with no matches must not hide a queue that still has accessible cases.
+        if ($canReview && $cases->hasInboxCases($scope, 'review', $actor, $assignedBranches)) {
             $queues['assigned'] = ['url' => $url . '?view=assigned', 'label' => 'Assigned to me', 'audience' => 'review'];
         }
-        if ($canRoute) {
+        if ($canRoute && $cases->hasInboxCases($scope, 'routing', $actor)) {
             $queues['routing'] = ['url' => $url . '?view=routing', 'label' => 'Legacy case routing', 'audience' => 'routing'];
+        }
+        $this->response->setHeader('Cache-Control', 'private, no-store');
+        if ($queues === []) {
+            return $this->staffPage(compact('org', 'permissions') + ['tabs' => []], 'Confidential cases', 'staff_inbox');
         }
         $requestedQueue = $this->request->getGet('view');
         $current = is_string($requestedQueue) && isset($queues[$requestedQueue]) ? $requestedQueue : array_key_first($queues);
         $audience = $queues[$current]['audience'];
-        $reviewBranches = array_column($audience === 'shared' ? $sharedGrants : $reviewGrants, 'branch_id');
-        $rows = (new ConfidentialCaseModel())->inbox($scope, $audience, $actor, $reviewBranches);
+        $reviewBranches = $audience === 'shared' ? array_column($sharedGrants, 'branch_id') : $assignedBranches;
+        $rows = $cases->inbox($scope, $audience, $actor, $reviewBranches);
         $reviewers = $audience === 'routing' ? (new CaseRecords(db_connect()))->reviewerLabelsByBranch($scope) : [];
         $filters = RecordQuery::filters($this->request->getGet('q'), $this->request->getGet('status'), array_values(CaseWorkflow::STATUSES));
         $tabs = [];
-        if (count($queues) > 1) {
-            foreach ($queues as $key => $queue) {
-                $tabs[] = $queue + ['current' => $key === $current];
-            }
+        foreach ($queues as $key => $queue) {
+            $tabs[] = $queue + ['current' => $key === $current];
         }
         $data = (new CasePresenter())->inbox($rows, $path, $audience, $filters, $reviewers) + compact('org', 'permissions') + [
             'tabs' => $tabs,
         ];
-        $this->response->setHeader('Cache-Control', 'private, no-store');
         return $this->staffPage($data, 'Confidential cases', 'staff_inbox');
     }
 

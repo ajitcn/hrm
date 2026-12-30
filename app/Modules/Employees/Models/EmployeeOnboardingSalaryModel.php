@@ -8,7 +8,7 @@ final class EmployeeOnboardingSalaryModel extends OrganizationScopedModel
 {
     protected $table = 'hr_employee_onboarding_salary';
     protected $allowedFields = [
-        'tenant_id', 'company_id', 'onboarding_id', 'effective_month', 'monthly_minor', 'currency',
+        'tenant_id', 'company_id', 'onboarding_id', 'effective_month', 'monthly_minor', 'currency', 'starting_profile',
     ];
 
     public function listForOrganization(array $scope): array

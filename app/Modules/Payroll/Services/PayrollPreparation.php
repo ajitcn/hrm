@@ -69,6 +69,11 @@ final class PayrollPreparation
             }
             unset($person['onboarding_profile']);
             $rows[] = $person + [
+                'ptGroup' => match ($profile['gender'] ?? '') {
+                    'Male' => 'men',
+                    'Female' => 'women',
+                    default => null,
+                },
                 'salary' => $salary, 'flags' => $flags, 'isDraft' => $isDraft,
                 'deductions' => $employeeDrafts, 'advances' => $employeeAdvances, 'joined' => $joined,
                 'approvedPlans' => array_map(static fn (array $plan): array => [

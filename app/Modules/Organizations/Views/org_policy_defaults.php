@@ -1,4 +1,4 @@
-<section class="card record-panel policy-defaults-summary">
+<section class="card record-panel policy-defaults-summary" data-defaults-kind="<?= esc($kind, 'attr') ?>">
     <?php ob_start(); ?>
         <details class="filter-panel">
             <?= view('components/filter_summary', [
@@ -33,6 +33,9 @@
     <?= view('App\Modules\Organizations\Views\settings_scope', [
         'fields' => $scopeContext, 'readOnly' => $date < $today,
     ], ['saveData' => false]) ?>
+    <?php if ($policyRulesUrl !== null): ?>
+        <p class="muted">Assigned <a href="<?= esc($policyRulesUrl, 'attr') ?>">leave policy rules</a> override individual defaults. Other settings are inherited.</p>
+    <?php endif ?>
     <dl class="configuration-facts">
         <?php if ($floatingAllowance !== null): ?>
             <div class="floating-allowance-fact">
@@ -44,7 +47,8 @@
             </div>
         <?php endif ?>
         <?php foreach ($summary as $label => $value): ?>
-            <div>
+            <div<?php if ($kind === 'work'): ?> data-work-field="<?= esc($summaryKeys[$label], 'attr') ?>"
+                data-work-tone="<?= esc($workTones[$label], 'attr') ?>" data-work-source="<?= esc($summarySources[$label], 'attr') ?>"<?php endif ?>>
                 <dt><?= esc($label) ?></dt><dd><?= esc((string) $value) ?></dd>
                 <dd class="settings-value-source"><?= esc($summarySources[$label]) ?></dd>
             </div>
@@ -69,14 +73,14 @@
 <?= view('components/record_collection', ['collection' => $revisionCollection], ['saveData' => false]) ?>
 
 <?php if ($date >= $today): ?>
-    <section class="card org-editor" id="defaults-editor" data-record-editor tabindex="-1">
+    <section class="card org-editor" id="defaults-editor" data-record-editor tabindex="-1" data-defaults-kind="<?= esc($kind, 'attr') ?>">
         <h2><?= esc(workspace_text('Edit')) ?> <?= $kind === 'work' ? 'work' : 'leave' ?> defaults</h2>
         <p class="policy-defaults-editor-context"><?= esc($filterContext) ?></p>
         <?= form_open($defaultsPath, ['class' => 'stack'], [
             'branch' => (string) ($branchId ?? 0), 'effective_date' => $date, 'revision' => (string) $revisionId,
         ]) ?>
                 <?php if ($kind === 'work'): ?>
-                    <fieldset class="stack">
+                    <fieldset class="stack" data-work-section="assignments">
                         <legend>Default employee assignments</legend>
                         <p class="muted">New hires use these assignments for their start date. Attendance uses the default shift to check recorded arrivals when an employee has no assigned shift.</p>
                         <div class="field-pair">
@@ -95,7 +99,7 @@
                             <?php endforeach ?>
                         </div>
                     </fieldset>
-                    <fieldset class="stack">
+                    <fieldset class="stack" data-work-section="hours">
                         <legend>Minimum working hours</legend>
                         <label>Daily attendance rule
                             <select name="hours_mode" required>
@@ -130,7 +134,7 @@
                         <small>Below the Half-day minimum counts as Absent. Completed sessions are added together after the shift. Gaps and breaks do not count.</small>
                         <small>Half-day and Absent reduce payable time by half a day and one day respectively. Approved time off is protected. Payroll review still applies.</small>
                     </fieldset>
-                    <fieldset class="stack">
+                    <fieldset class="stack" data-work-section="remote">
                         <legend>Attendance and remote work</legend>
                         <div class="field-pair">
                             <label>Late arrival grace period (minutes)

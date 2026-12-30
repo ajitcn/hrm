@@ -81,6 +81,7 @@ final class EmployeeImport
             $numbers = new EmployeeNumber($this->db);
             $opening = (new OpeningLeave($this->db))->snapshot($scope, $actor);
             $openingSnapshot = json_encode($opening, JSON_THROW_ON_ERROR);
+            $contacts = new EmployeeContacts($this->db, $scope);
             foreach ($rows as $line => $input) {
                 try {
                     if (preg_match('/^(\d{2})-(\d{2})-(\d{4})$/D', trim($input['start_date']), $date)) {
@@ -102,6 +103,7 @@ final class EmployeeImport
                     }
                     $branchRecord = $organizations->activeBranch($scope, $branch)
                         ?? throw new DomainException('Select an active branch within this organization.');
+                    $contacts->reserve($email, $profile['phone'] ?? '');
                     $id = $model->insert($scope + [
                         'branch_id' => $branch, 'name' => $name,
                         'email' => $email, 'onboarding_profile' => json_encode($profile, JSON_THROW_ON_ERROR),

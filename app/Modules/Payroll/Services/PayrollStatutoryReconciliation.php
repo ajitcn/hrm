@@ -82,8 +82,10 @@ final class PayrollStatutoryReconciliation
         $state = $entry['state'] ?? 'missing';
         $preparer = (int) ($entry['preparer_id'] ?? 0) === $actor;
         $canPrepare = in_array(self::PREPARE, $permissions, true);
-        $canReview = in_array(self::REVIEW, $permissions, true) && ! $preparer;
+        $canReview = in_array(self::REVIEW, $permissions, true)
+            && (! $preparer || ($canPrepare && AdminAccess::hasCompanyHrAuthority($actor, $entry)));
         return match (true) {
+            $state === 'pending' && $preparer && $canReview && $editable => ['approved', 'withdrawn'],
             $state === 'pending' && $preparer && $canPrepare => ['withdrawn'],
             $state === 'pending' && $canReview => $editable ? ['approved', 'returned'] : ['returned'],
             $state === 'approved' && $canReview && $editable => ['voided'],
@@ -105,8 +107,9 @@ final class PayrollStatutoryReconciliation
             throw new DomainException('Review the amounts and provide an external reconciliation reference.');
         }
         $admin = new Administration($this->db);
-        return $admin->write(function () use ($scope, $draftId, $calculationId, $employee, $actor, $values, $automatic, $now, $key, $reference, $prior, $admin): int {
+        return $admin->write(function () use ($scope, $draftId, $calculationId, $employee, $actor, $values, $automatic, $now, $key, $reference, $prior, $admin, $form): int {
             [$company, $subject, $permissions] = $this->lockAccess($scope, $employee, $actor, self::PREPARE);
+            $choice = PayrollSubmission::choice($form, PayrollSubmission::allowed($scope, $actor, $permissions, self::REVIEW));
             $context = $this->context($scope, $draftId, $calculationId);
             $row = $this->subject($context, $employee);
             $schemes = $this->amounts->requirements($context['source'], $context['calculation'], $employee);
@@ -115,6 +118,10 @@ final class PayrollStatutoryReconciliation
             );
             $existing = $this->entries->request($scope, $calculationId, $actor, $key);
             if ($existing !== null) {
+                if ($choice['state'] === 'approved' && ($existing['state'] !== 'approved'
+                    || (int) $existing['decision_by'] !== $actor || $existing['decision_reason'] !== $choice['reason'])) {
+                    throw new DomainException('This reconciliation already exists. Review its current state.');
+                }
                 if ((int) $existing['employee_id'] === $employee && $existing['source_reference'] === $reference
                     && $this->amounts->lines($existing) === $lines) {
                     return (int) $existing['id'];
@@ -134,6 +141,11 @@ final class PayrollStatutoryReconciliation
             $id = (int) $this->entries->insert($scope + $record);
             $admin->record($actor, 'payroll_statutory_amounts.submitted', $id, $scope + ['branch_id' => $row['branchId']],
                 $latest === null ? null : $this->audit($latest), $this->audit($record));
+            if ($choice['state'] === 'approved') {
+                $this->decide($scope, $draftId, $calculationId, $employee, $actor, [
+                    'entry_id' => (string) $id, 'action' => 'approved', 'reason' => $choice['reason'],
+                ], $now);
+            }
             return $id;
         });
     }
@@ -162,7 +174,7 @@ final class PayrollStatutoryReconciliation
                 return;
             }
             if (! in_array($target, $this->actions($entry, $actor, $permissions, true), true)) {
-                throw new DomainException('This decision requires the preparer or a separate authorized reviewer.');
+                throw new DomainException('This decision requires statutory reconciliation access for the current revision.');
             }
             if (in_array($target, ['approved', 'voided'], true)) {
                 $this->ensureEditable($scope, $company, $context, $subject, $actor, $now);
@@ -175,7 +187,9 @@ final class PayrollStatutoryReconciliation
                 throw new DomainException('The reconciliation changed before this decision was saved.');
             }
             $admin->record($actor, 'payroll_statutory_amounts.' . $target, $id, $scope + ['branch_id' => $row['branchId']],
-                $this->audit($entry), $this->audit($changes + $entry));
+                $this->audit($entry), $this->audit($changes + $entry) + [
+                    'self_approved' => $target === 'approved' && (int) $entry['preparer_id'] === $actor,
+                ]);
         });
     }
 

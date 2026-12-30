@@ -214,7 +214,13 @@ final class AnnualPerformance
     {
         $before = (new DateTimeImmutable($month))->modify('-1 day')->format('Y-m-d');
         $salary = $this->salaries->effectiveForEmployee($person + ['employee_id' => $person['id']], $before, $currency);
-        return [$salary, $salary === null ? null : $this->profiles->forSalary($person, (int) $salary['id'])];
+        $profile = $salary === null ? null : $this->profiles->forSalary($person, (int) $salary['id']);
+        if ($profile !== null) {
+            $changes = (new \App\Modules\Payroll\Models\PayrollApplicabilityModel($this->db))
+                ->effective($person, [$profile['id']], $before);
+            $profile['applicability'] = $changes[$person['id']][$profile['id']]['applicability'] ?? $profile['applicability'];
+        }
+        return [$salary, $profile];
     }
 
     private function lock(array $scope, int $employee, int $actor, string $action): array

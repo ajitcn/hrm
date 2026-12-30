@@ -423,9 +423,9 @@ check(count($menuUrls) >= 20 && count($menuUrls) === count(array_unique($menuUrl
 $payrollMenu = (new App\Modules\Organizations\Services\OrganizationNavigation())->forOrganization(
     $company, ['employees', 'payroll_inputs'], 'payroll-preparation',
 );
-$payrollGroup = array_column($payrollMenu['peopleGroups'], null, 'label')['Payroll'];
-check($payrollGroup['open'] && $payrollGroup['sections'][0]['links'][0]['current']
-    && array_column($payrollGroup['sections'][0]['links'], 'label') === ['Payroll preparation', 'One-time payroll inputs', 'Salary loans']
+$payrollGroup = array_column($payrollMenu['peopleGroups'], null, 'label')['Payroll & Salary'];
+check($payrollGroup['open'] && $payrollGroup['sections'][0]['links'][2]['current']
+    && array_column($payrollGroup['sections'][0]['links'], 'label') === ['Payroll Dashboard', 'Employee Salaries', 'Process Payroll', 'Payroll Settings']
     && ! in_array(site_url("organization/$company/branches/new"), $menuUrls, true),
     'Payroll opens on its current page with permitted links, and branch creation belongs to the Branch directory action');
 foreach (App\Modules\Organizations\Controllers\Organization::SECTIONS as $section => $label) {
@@ -509,10 +509,32 @@ $request->setGlobal('post', $newEmployee);
 $organization->save($company, 'employees');
 check($db->table('hr_employee_onboarding')->where('email', 'staff@example.test')->countAllResults() === 0,
     'Incomplete salary details must not create an onboarding record');
-$request->setGlobal('post', $newEmployee + ['salary_month' => $month]);
+$request->setGlobal('post', $newEmployee + ['salary_month' => $month, 'phone' => '+91 98765-43210']);
 $organization->save($company, 'employees');
 $draft = $db->table('hr_employee_onboarding')->where('email', 'staff@example.test')->get()->getRowArray();
 check($draft !== null && $draft['employee_id'] === null, 'Save employee details before provisioning an account');
+$request->setGlobal('post', ['first_name' => 'Duplicate', 'last_name' => 'Mobile', 'email' => 'duplicate-mobile@example.test',
+    'branch_id' => (string) $allowed, 'phone' => '09876543210']);
+$organization->save($company, 'employees');
+check(!$db->table('hr_employee_onboarding')->where('email', 'duplicate-mobile@example.test')->countAllResults(),
+    'Pending hires reserve mobile numbers across local and international formats');
+$request->setGlobal('post', ['first_name' => 'Duplicate', 'last_name' => 'Email', 'email' => ' HR@EXAMPLE.TEST ',
+    'branch_id' => (string) $allowed]);
+$organization->save($company, 'employees');
+check(!$db->table('hr_employee_onboarding')->where('email', 'hr@example.test')->countAllResults(),
+    'A linked employee login cannot be reused for a pending hire');
+$contactScope = ['tenant_id' => $tenant, 'company_id' => $company, 'branch_id' => $private];
+$contacts = new App\Modules\Employees\Services\EmployeeContacts($db, $contactScope);
+foreach ([['STAFF@example.test', ''], ['', '9876543210'], ['', '00919876543210']] as [$emailCheck, $phoneCheck]) {
+    try {
+        $contacts->reserve($emailCheck, $phoneCheck);
+        throw new LogicException('Duplicate contact accepted across branches.');
+    } catch (DomainException $error) {
+        check(str_contains($error->getMessage(), 'already used'), 'Explain the duplicate without naming the employee');
+    }
+}
+(new App\Modules\Employees\Services\EmployeeContacts($db, $contactScope, draftId: (int) $draft['id']))
+    ->reserve('staff@example.test', '9876543210');
 check(json_decode($draft['onboarding_profile'], true)['contracted_hours'] === '37.50',
     'New employees inherit configured hours even when an employee submission tries to supply its own hours');
 check($db->table('hr_employee_numbers')->where('onboarding_id', $draft['id'])->get()->getRow()->number === 'NR-0017',
@@ -527,6 +549,9 @@ check((int) $db->table('hr_employee_onboarding_salary')->where('onboarding_id', 
 $employeePage = $organization->section($company, 'employees')->getBody();
 check(substr_count($employeePage, 'data-org-record-status=') === 2 && str_contains($employeePage, '>Ready to invite<'),
     'Saved employees must appear alongside linked employees in the directory');
+check(preg_match_all('~data-status-tone="(?:info|success)">(Ready to invite|Active)</span>~', $employeePage, $directoryOrder) === 4
+    && $directoryOrder[1] === ['Ready to invite', 'Active', 'Ready to invite', 'Active'],
+    'Newest employee appears first in both Cards and List, including pending onboarding');
 check(! str_contains($employeePage, 'class="employee-avatar" aria-hidden="true"'),
     'Employee names have no initials tile in either directory view');
 $defaultPhotoUrl = esc(base_url(App\Modules\Employees\Services\EmployeePhoto::DEFAULT_IMAGE), 'attr');
@@ -558,6 +583,132 @@ $draftPath = "organization/$company/employees/onboarding/{$draft['id']}";
 $employeeDetails = new App\Modules\Employees\Controllers\EmployeeDetailsController();
 $employeeDetails->initController($request, service('response', null, false), service('logger'));
 $draftDetails = $employeeDetails->index($company, (int) $draft['id'], 'onboarding')->getBody();
+$db->transBegin();
+try {
+    $request->setGlobal('post', ['first_name' => 'Initial', 'last_name' => 'Pay',
+        'email' => 'initial-pay@example.test', 'branch_id' => (string) $allowed,
+        'monthly_salary' => '21000', 'basic' => '16000', 'other' => '5000', 'salary_month' => $month,
+        'pt' => 'yes', 'pt_amount' => '200', 'pf' => 'no', 'esi' => 'no']);
+    $organization->save($company, 'employees');
+    $initialId = $db->table('hr_employee_onboarding')->where('email', 'initial-pay@example.test')->get()->getRow()->id;
+    $initialPay = $db->table('hr_employee_onboarding_salary')->where('onboarding_id', $initialId)->get()->getRowArray();
+    check(json_decode($initialPay['starting_profile'], true)['applicability']['pt_minor'] === 20000,
+        'Employee creation stores starting pay and deductions without inviting the employee.');
+    $request->setGlobal('post', [
+        'kind' => 'weekly_off', 'view_kind' => 'weekly_off', 'name' => 'Starter weekend',
+        'pattern_mode' => App\Modules\Employees\Services\WeeklyOffPattern::SATURDAY_MODE,
+    ]);
+    $organization->save($company, 'masters');
+    $starterOff = (int) $db->table('hr_org_catalog')->where(['company_id' => $company, 'name' => 'Starter weekend'])
+        ->get()->getRow()->id;
+    $addForm = html_entity_decode($organization->section($company, 'employees')->getBody());
+    check(preg_match('/<select name="weekly_off_id">((?:(?!<\/select>).)*)<\/select>/s', $addForm, $weeklyOptions)
+        && str_contains($weeklyOptions[1], App\Modules\Employees\Services\WeeklyOffPattern::SATURDAY_PRESET)
+        && str_contains($weeklyOptions[1], 'value="' . $starterOff . '"'),
+        'Add Employee offers the selected Saturday pattern in Weekly off');
+    $request->setGlobal('post', ['first_name' => 'Salary', 'last_name' => 'Fixture', 'weekly_off_id' => (string) $starterOff,
+        'email' => 'starting-pay@example.test', 'branch_id' => (string) $allowed]);
+    $organization->save($company, 'employees');
+    $starterId = (int) $db->table('hr_employee_onboarding')->where('email', 'starting-pay@example.test')->get()->getRow()->id;
+    $starterPage = $employeeDetails->index($company, $starterId, 'onboarding')->getBody();
+    check(str_contains($starterPage, 'value="' . $starterOff . '" selected')
+        && (int) $db->table('hr_employee_onboarding')->where('id', $starterId)->get()->getRow()->weekly_off_id === $starterOff,
+        'The saved weekly off is selected when reopening onboarding');
+    check(substr_count($starterPage, 'Add starting salary') >= 2, 'Payroll and Compensation open one starting salary editor');
+    $request->setGlobal('post', ['action' => 'starting-salary', 'salary_version' => 'new',
+        'monthly_salary' => '18000.25', 'salary_month' => $month,
+        'basic' => '12000', 'housing' => '6000.25', 'pt' => 'yes', 'pt_amount' => '200',
+        'pf' => 'yes', 'esi' => 'no', 'deductions' => ['pf' => ['basis' => 'basic', 'value' => '10']]]);
+    $employeeDetails->save($company, $starterId, 'onboarding');
+    $starterPage = $employeeDetails->index($company, $starterId, 'onboarding')->getBody();
+    check(str_contains($starterPage, 'Edit starting salary') && str_contains($starterPage, 'value="18000.25"'),
+        'Adding pay changes the action to Edit and prefills the saved amount');
+    check(str_contains($starterPage, 'Complete setup without login'), 'HR can finish the record without an invitation');
+    try {
+        $admin->completeWithoutLogin($adminId, ['tenant_id' => $tenant, 'company_id' => $company], $starterId);
+        throw new LogicException('A platform role alone completed a private employee record');
+    } catch (DomainException $error) {
+        check(str_contains($error->getMessage(), 'administration'), 'Completing a record requires scoped employee administration');
+    }
+    check(str_contains(html_entity_decode($starterPage), '#complete-setup-deductions')
+        && str_contains($starterPage, 'Deduction plans') && str_contains($starterPage, 'Employment history'),
+        'Ready to invite records expose payroll and employment actions');
+    $request->setGlobal('post', ['action' => 'complete-setup', 'destination' => 'https://example.test']);
+    $employeeDetails->save($company, $starterId, 'onboarding');
+    check($db->table('hr_employee_onboarding')->where('id', $starterId)->get()->getRow()->employee_id === null,
+        'Invalid destinations cannot activate employees');
+    $request->setGlobal('post', ['action' => 'complete-setup', 'destination' => 'deductions']);
+    $completed = $employeeDetails->save($company, $starterId, 'onboarding');
+    $fullId = (int) $db->table('hr_employee_onboarding')->where('id', $starterId)->get()->getRow()->employee_id;
+    check($fullId > 0 && $completed->getHeaderLine('Location') === site_url("organization/$company/employees/$fullId/deductions"),
+        'HR goes straight to deductions after confirming setup');
+    $initialProfile = $db->table('hr_employee_payroll_profiles')->where('employee_id', $fullId)->get()->getRowArray();
+    $initialSettings = json_decode($initialProfile['applicability'], true, flags: JSON_THROW_ON_ERROR);
+    check($initialSettings['pt_minor'] === 20000 && $initialSettings['deductions']['pf']['value'] === 1000
+        && json_decode($initialProfile['components'], true)['basic'] === 1200000,
+        'Starting salary transfers pay components, fixed PT and percentage EPF with the employee.');
+    $starterDeductions = new App\Modules\Employees\Controllers\EmployeeDeductionDraftsController();
+    $starterDeductions->initController($request, service('response', null, false), service('logger'));
+    check(str_contains($starterDeductions->index($company, $fullId)->getBody(), 'Add deduction plan'),
+        'Unlinked employees with a starting salary allow deduction plans');
+    $fullPage = $employeeDetails->index($company, $fullId)->getBody();
+    check(str_contains($fullPage, 'value="' . $starterOff . '" selected')
+        && (int) $db->table('hr_employees')->where('id', $fullId)->get()->getRow()->weekly_off_id === $starterOff,
+        'The weekly off survives activation and remains selected on the employee');
+    $weekendEdit = ['name' => 'Salary Fixture', 'branch_id' => (string) $allowed,
+        'weekly_off_version' => ':' . $starterOff] + $assignments;
+    $weekendDate = new DateTimeImmutable('+10 days', new DateTimeZone('Asia/Kolkata'));
+    $firstDay = $weekendDate->format('Y-m-d');
+    $nextDay = $weekendDate->modify('+10 days')->format('Y-m-d');
+    $request->setGlobal('post', $weekendEdit + ['weekly_off_effective_date' => $firstDay]);
+    $employeeDetails->save($company, $fullId);
+    $weekendEdit['weekly_off_version'] = $firstDay . ':' . $assignments['weekly_off_id'];
+    $weekendEdit['weekly_off_id'] = (string) $starterOff;
+    $request->setGlobal('post', $weekendEdit + ['weekly_off_effective_date' => $nextDay]);
+    $employeeDetails->save($company, $fullId);
+    $scheduledEmployee = $db->table('hr_employees')->where('id', $fullId)->get()->getRowArray();
+    $scheduleService = new App\Modules\Employees\Services\EmployeeSchedule($db);
+    $earlierPlan = $scheduleService->onDate($scheduledEmployee, $firstDay);
+    $laterPlan = $scheduleService->onDate($scheduledEmployee, $nextDay);
+    check((int) $scheduledEmployee['weekly_off_id'] === $starterOff
+        && (int) $earlierPlan['weekly_off']['id'] === (int) $assignments['weekly_off_id']
+        && (int) $laterPlan['weekly_off']['id'] === $starterOff
+        && $earlierPlan['shift'] === $laterPlan['shift'] && $earlierPlan['leave'] === $laterPlan['leave'],
+        'Edit employee appends the Saturday schedule without changing the original or intervening schedules');
+    $plannedPage = html_entity_decode($employeeDetails->index($company, $fullId)->getBody());
+    check(str_contains($plannedPage, 'name="weekly_off_effective_date"')
+        && str_contains($plannedPage, $nextDay . ':' . $starterOff), 'Edit employee shows the most recent planned assignment');
+    check(str_contains(html_entity_decode($fullPage), 'Salary & Compensation') && str_contains($fullPage, 'Create invitation') && str_contains($fullPage, 'Not linked')
+        && str_contains($fullPage, 'Employment history') && str_contains($fullPage, '18000.25')
+        && ! $db->table('hr_invites')->where('onboarding_id', $starterId)->countAllResults()
+        && $db->table('hr_employees')->where('id', $fullId)->get()->getRow()->user_id === null,
+        'Unlinked employees have salary and employment menus without credentials or invitations');
+    $request->setGlobal('post', ['action' => 'invite-login']);
+    $employeeDetails->save($company, $fullId);
+    $starterInvite = session()->getFlashdata('employee_record_invitation');
+    $admin->accept($starterInvite['code'], null, bin2hex(random_bytes(16)));
+    check($db->table('hr_employees')->where('id', $fullId)->get()->getRow()->user_id !== null
+        && $db->table('hr_employee_salary_details')->where('employee_id', $fullId)->countAllResults() === 1,
+        'Later invitation links the existing employee without repeating the salary transfer');
+} finally {
+    $db->transRollback();
+}
+check(str_contains($draftDetails, 'Edit starting salary')
+    && preg_match('~name="salary_version" value="([a-f0-9]{64})"~', $draftDetails, $versionMatch),
+    'Pending hires have a dedicated salary editor with stale change protection');
+$salaryUpdate = ['action' => 'starting-salary', 'salary_version' => $versionMatch[1], 'monthly_salary' => '29400.23',
+    'salary_month' => $month, 'draft_id' => '99999'];
+$request->setGlobal('post', $salaryUpdate);
+$request->setMethod('POST')->setHeader('X-HRM-Form', '1');
+$draftReply = $formFilter->after($request, $employeeDetails->save($company, (int) $draft['id'], 'onboarding'));
+$request->removeHeader('X-HRM-Form');
+$readStartingPay = static fn () => $db->table('hr_employee_onboarding_salary')->where('onboarding_id', $draft['id'])->get()->getResultArray();
+check(json_decode($draftReply->getBody(), true)['location'] === site_url($draftPath)
+    && count($readStartingPay()) === 1 && (int) $readStartingPay()[0]['monthly_minor'] === 2940023,
+    'The AJAX salary action updates only the routed onboarding record in place');
+$request->setGlobal('post', ['monthly_salary' => '29500'] + $salaryUpdate);
+$employeeDetails->save($company, (int) $draft['id'], 'onboarding');
+check((int) $readStartingPay()[0]['monthly_minor'] === 2940023, 'A stale salary editor cannot overwrite new pay');
 check(str_contains(html_entity_decode($draftDetails), site_url($documentPath))
     && str_contains($draftDetails, 'value="schedule-draft"')
     && ! str_contains($employeePage, 'value="schedule-draft"') && ! str_contains($employeePage, 'data-employee-profile'),
@@ -821,10 +972,32 @@ check(! str_contains(base64_decode($stagedBank['ciphertext'], true), 'TESTACCOUN
 $request->setGlobal('post', array_replace($privateBank, ['account_number' => 'REPLAY9876']));
 $sensitive->save($company, (int) $draft['id'], 'bank', 'onboarding');
 check($privateModel->findForOwner($updatedDraft, true, 'bank')['ciphertext'] === $stagedBank['ciphertext'], 'Stale private record edits are rejected');
-$admin->accept($employeeCode, null, bin2hex(random_bytes(16)));
+$db->transBegin();
+try {
+    foreach (['unassigned' => null, 'departed' => $managerId] as $scenario => $manager) {
+        $address = "optional-$scenario@example.test";
+        $request->setGlobal('post', ['first_name' => 'Optional', 'last_name' => $scenario,
+            'email' => $address, 'branch_id' => (string) $allowed, 'manager_id' => (string) $manager]);
+        $organization->save($company, 'employees');
+        $pendingId = (int) $db->table('hr_employee_onboarding')->where('email', $address)->get()->getRow()->id;
+        $code = $admin->invite((int) $orgAdmin->id, $company, $allowed, 'employee', $address, $pendingId);
+        if ($manager !== null) {
+            $db->table('hr_employees')->where('id', $manager)->update(['active' => 0]);
+        }
+        $admin->accept($code, null, bin2hex(random_bytes(16)));
+        $linkedId = $db->table('hr_employee_onboarding')->where('id', $pendingId)->get()->getRow()->employee_id;
+        $linked = $db->table('hr_employees')->where(['company_id' => $company, 'id' => $linkedId])->get()->getRowArray();
+        check(! empty($linked['user_id']) && $linked['manager_id'] === null, "Invitation accepts with $scenario manager");
+    }
+} finally {
+    $db->transRollback();
+}
+$syntheticStaffPassword = bin2hex(random_bytes(16));
+$admin->accept($employeeCode, null, $syntheticStaffPassword);
 $staff = $users->findByCredentials(['email' => 'staff@example.test']);
 $employee = $db->table('hr_employees')->where('user_id', $staff->id)->get()->getRowArray();
 $privateFixtureId = (int) $employee['id'];
+check((int) $employee['manager_id'] === (int) $managerId, 'Invitation preserves an active reporting manager');
 check($db->table('hr_employee_numbers')->where('employee_id', $employee['id'])->get()->getRow()->number === 'NR-0018'
     && $db->table('hr_employee_numbers')->where('onboarding_id', $draft['id'])->countAllResults() === 0,
     'Activation keeps the same employee number and releases the draft ownership');
@@ -929,9 +1102,20 @@ check($employeeWizardMarkers($activatedDetails) === $expectedEmployeeSteps
 check(preg_match('~<span>Send welcome information</span>\s*<span class="badge status-active">Complete</span>~', $activatedDetails) === 1,
     'The activated employee profile must show completed tasks');
 $emailEmployeeId = (int) $employee['id'];
+check((int) auth()->id() === (int) $orgAdmin->id
+    && (new App\Modules\Access\Models\OrganizationGrantModel($db))->isOrganizationAdmin($employee, (int) auth()->id()),
+    'Employee email changes are exercised as an active organization administrator');
+$emailGrant = [
+    'tenant_id' => $employee['tenant_id'], 'company_id' => $company, 'role' => 'hr',
+    'user_id' => $employee['user_id'], 'branch_id' => $employee['branch_id'], 'branch_key' => $employee['branch_id'],
+    'granted_at' => App\Modules\Organizations\Services\Administration::now(),
+];
+$db->table('hr_access_grants')->insert($emailGrant);
+$emailHrId = (int) $db->insertID();
 $emailAccount = $users->findById((int) $employee['user_id'])->email;
 $workAddress = 'updated-work-contact@example.test';
 $emailForm = ['name' => $employee['name'], 'branch_id' => (string) $employee['branch_id'],
+    'email_version' => hash('sha256', $emailAccount . "\0"),
     'department_id' => (string) $employee['department_id'], 'designation_id' => (string) $employee['designation_id']];
 check(str_contains(html_entity_decode($activatedDetails), 'name="work_email" maxlength="254" value="' . $emailAccount . '"'),
     'The edit form prefills the current work email on linked employees');
@@ -949,8 +1133,22 @@ check($emailResult->getStatusCode() === 200
 check(str_contains(html_entity_decode($employeeDetails->index($company, $emailEmployeeId)->getBody()), 'value="' . $workAddress . '"'),
     'Work email is saved and prefilled in the editor. Save feedback: ' . session()->getFlashdata('admin_error'));
 check(str_contains($organization->section($company, 'employees')->getBody(), $workAddress)
-    && $users->findById((int) $employee['user_id'])->email === $emailAccount,
-    'The directory shows the new contact address and the account keeps its sign-in email');
+    && $users->findById((int) $employee['user_id'])->email === $workAddress,
+    'The directory and account use the new email');
+$staffAuth = auth('session')->getAuthenticator();
+check(! $staffAuth->check(['email' => $emailAccount, 'password' => $syntheticStaffPassword])->isOK()
+    && $staffAuth->check(['email' => $workAddress, 'password' => $syntheticStaffPassword])->isOK()
+    && str_contains($activatedDetails, 'Work and sign-in email'),
+    'Organization Admin edits branch HR directly and Shield accepts the new login only, with the same password');
+$db->table('hr_access_grants')->where('id', $emailHrId)->update(['branch_id' => null, 'branch_key' => 0]);
+unset($syntheticStaffPassword);
+$request->setGlobal('post', $emailForm + ['work_email' => $emailAccount]);
+$employeeDetails->save($company, $emailEmployeeId);
+check($users->findById((int) $employee['user_id'])->email === $workAddress, 'Stale email edits fail closed');
+$emailForm['email_version'] = hash('sha256', $workAddress . "\0");
+$request->setGlobal('post', $emailForm + ['work_email' => strtoupper($orgAdmin->email)]);
+$employeeDetails->save($company, $emailEmployeeId);
+check($users->findById((int) $employee['user_id'])->email === $workAddress, 'Duplicate sign-in addresses are rejected');
 $request->setGlobal('post', $emailForm + ['work_email' => 'invalid-email']);
 $employeeDetails->save($company, $emailEmployeeId);
 check(str_contains(html_entity_decode($employeeDetails->index($company, $emailEmployeeId)->getBody()), 'value="' . $workAddress . '"')
@@ -960,9 +1158,53 @@ check(str_contains(html_entity_decode($employeeDetails->index($company, $emailEm
     'Work email updates validate input, enforce organization scope and audit without the address');
 $request->setGlobal('post', $emailForm + ['work_email' => '']);
 $employeeDetails->save($company, $emailEmployeeId);
+check($users->findById((int) $employee['user_id'])->email === $workAddress, 'Blank email cannot remove sign-in access');
+$request->setGlobal('post', $emailForm + ['work_email' => $emailAccount]);
+$employeeDetails->save($company, $emailEmployeeId);
 check(! str_contains($employeeDetails->index($company, $emailEmployeeId)->getBody(), $workAddress)
     && str_contains($organization->section($company, 'employees')->getBody(), $emailAccount),
-    'Clearing a work email restores the existing account email display');
+    'Organization Admin can also change the work and login email of company-wide HR');
+$otherCompanyTenant = $db->table('hr_companies')->where('id', $other)->get()->getRow()->tenant_id;
+$db->table('hr_access_grants')->insert(array_replace($emailGrant, [
+    'tenant_id' => $otherCompanyTenant, 'company_id' => $other, 'branch_id' => $otherBranch, 'branch_key' => $otherBranch,
+]));
+$outsideEmailGrant = (int) $db->insertID();
+$emailForm['email_version'] = hash('sha256', $emailAccount . "\0");
+$request->setGlobal('post', $emailForm + ['work_email' => $workAddress]);
+$employeeDetails->save($company, $emailEmployeeId);
+check($users->findById((int) $employee['user_id'])->email === $emailAccount
+    && str_contains((string) session()->getFlashdata('admin_error'), 'shared across'),
+    'Organization Admin cannot change a global login with an active second organization grant');
+$db->table('hr_access_grants')->where('id', $outsideEmailGrant)->delete();
+$legacyEmployee = $db->table('hr_employees')->where('id', $emailEmployeeId);
+$legacyProfile = json_decode($legacyEmployee->get()->getRow()->onboarding_profile, true);
+$legacyProfile['work_email'] = $workAddress;
+$db->table('hr_employees')->where('id', $emailEmployeeId)->update(['onboarding_profile' => json_encode($legacyProfile)]);
+$legacyEditor = html_entity_decode($employeeDetails->index($company, $emailEmployeeId)->getBody());
+check(str_contains($legacyEditor, 'name="use_previous_contact"') && str_contains($legacyEditor, $workAddress)
+    && preg_match('/name="email_version" value="([a-f0-9]+)"/', $legacyEditor, $emailVersion) === 1,
+    'A previously saved contact can be selected explicitly in the linked employee editor');
+$emailForm['email_version'] = $emailVersion[1];
+$request->setGlobal('post', $emailForm + ['work_email' => $emailAccount]);
+$employeeDetails->save($company, $emailEmployeeId);
+check($users->findById((int) $employee['user_id'])->email === $emailAccount,
+    'Unrelated edits cannot transfer sign-in to a legacy contact');
+$oldLogin = $users->findById((int) $employee['user_id']);
+$adminBinding = session('hrm_credential');
+App\Modules\Access\Services\AccountPassword::bind((int) $oldLogin->id, $oldLogin->getPasswordHash(), $oldLogin->email);
+$request->setGlobal('post', $emailForm + ['work_email' => $emailAccount, 'use_previous_contact' => '1']);
+$employeeDetails->save($company, $emailEmployeeId);
+$newLogin = $users->findById((int) $employee['user_id']);
+check($newLogin->email === $workAddress && ! App\Modules\Access\Services\AccountPassword::matches($newLogin)
+    && ! str_contains($employeeDetails->index($company, $emailEmployeeId)->getBody(), 'name="use_previous_contact"'),
+    'Legacy sync retires the separate contact and expires the previous credential session');
+check($db->table('hr_access_grants')->where(['id' => $emailHrId, 'role' => 'hr', 'revoked_at' => null])->countAllResults() === 1,
+    'Email changes retain the linked HR grant');
+$db->table('hr_access_grants')->where('id', $emailHrId)->delete();
+session()->set('hrm_credential', $adminBinding);
+$emailForm['email_version'] = hash('sha256', $workAddress . "\0");
+$request->setGlobal('post', $emailForm + ['work_email' => $emailAccount]);
+$employeeDetails->save($company, $emailEmployeeId);
 check($profile['address_1'] === 'Example private address' && $profile['tasks'] === 'Send welcome information',
     'Onboarding wizard details must carry through to the employee record');
 check($profile['emergency_phone'] === '555-0199'
@@ -1089,7 +1331,7 @@ $staffDetails = $employeeDetails->index($company, (int) $staffRecord['id'])->get
 $deductionPage = new App\Modules\Employees\Controllers\EmployeeDeductionDraftsController();
 $deductionPage->initController($request, service('response', null, false), service('logger'));
 $staffDeductionPage = $deductionPage->index($company, (int) $staffRecord['id'])->getBody();
-check(str_contains(html_entity_decode($staffDetails), '/employees/' . $staffRecord['id'] . '/deductions')
+check(str_contains(html_entity_decode($staffDetails), '/employees/' . $staffRecord['id'] . '/payroll')
     && str_contains($staffDeductionPage, 'data-salary-minor="3000005"')
     && str_contains($staffDeductionPage, 'Monthly deduction')
     && ! str_contains($staffDeductionPage, 'name="monthly_salary"')
@@ -1133,7 +1375,13 @@ $request->setGlobal('post', [
 $request->setMethod('POST')->setHeader('X-HRM-Form', '1');
 $salaryResponse = $formFilter->after($request, $staffPayroll->save($company, (int) $staffRecord['id']));
 $request->removeHeader('X-HRM-Form');
+$request->setGlobal('get', ['month' => $nextSalaryMonth]);
 $staffSalaryPage = $staffPayroll->index($company, (int) $staffRecord['id'])->getBody();
+check(str_contains(html_entity_decode($staffSalaryPage), '/employees/' . $staffRecord['id'] . '/deductions')
+    && str_contains($staffSalaryPage, 'compensation-facts') && str_contains(html_entity_decode($staffSalaryPage), '/private/bank')
+    && str_contains(html_entity_decode($staffSalaryPage), '/payroll/loans?employee=' . $staffRecord['id']), 'Compensation connects individual salary tools');
+check(str_contains($staffSalaryPage, 'Edit statutory settings') && str_contains(html_entity_decode($staffSalaryPage), '/payroll/statutory')
+    && str_contains($staffSalaryPage, 'name="profile_id"'), 'Salary history exposes the separate statutory editor');
 check($db->table('hr_employee_salary_details')->countAllResults() === 2
     && json_decode($salaryResponse->getBody(), true)['location'] === site_url("organization/$company/employees/{$staffRecord['id']}/deductions#deduction-form")
     && str_contains($staffSalaryPage, 'Fixed pay only') && str_contains($staffSalaryPage, 'INR 30000.05')
@@ -1919,6 +2167,13 @@ $alternateEmail = 'leave-route-alternate@example.test';
 $admin->accept($admin->invite($leaveAdmin, $company, null, 'org_admin', $alternateEmail), null, bin2hex(random_bytes(16)));
 $alternate = (int) $users->findByCredentials(['email' => $alternateEmail])->id;
 $leaveFlow->cancel($staffRecord, $routedId, 'Test cancellation routing', $leaveNow);
+$ownLeave = $leaveRequestModel->own($staffRecord, $routedId)[0];
+$leaveDisplay = new App\Modules\Leave\Services\LeavePresenter();
+$focusedLeave = $leaveDisplay->selfServiceRequest($ownLeave, $leaveNow->format('Y-m-d'), true);
+check(array_values($focusedLeave['reviewNotes']) === [$ownLeave['reason'], 'Manager verified', 'Final approval', 'Test cancellation routing']
+    && $focusedLeave['actions'] === []
+    && $leaveDisplay->selfServiceRequest($ownLeave, $leaveNow->format('Y-m-d'))['actions'][0]['label'] === 'View comments',
+    'Selected leave shows the reason and both approvals inline, with a comments dialog in recent requests');
 auth()->logout();
 auth('session')->login($orgAdmin);
 $routingPage = new App\Modules\Leave\Controllers\LeaveRoutingController();
@@ -3147,6 +3402,13 @@ $profileService->save($completionEmployee, $bulkActor, 'INR', [
 $profiles = (new App\Modules\Payroll\Models\EmployeePayrollProfileModel($db))->forEmployee($completionEmployee);
 check((int) $profiles[0]['monthly_minor'] === 3500000 && (int) $profiles[0]['annual_ctc_minor'] === 45000000,
     'Salary components and CTC use exact minor units');
+// Keep the current-year defaults separate from the historical monthly payroll fixtures.
+$db->transBegin();
+try {
+    require __DIR__ . '/payroll-applicability-smoke.php';
+} finally {
+    $db->transRollback();
+}
 $employeeDetails->initController($request, service('response', null, false), service('logger'));
 $completionDetails = $employeeDetails->index($company, $employeeId)->getBody();
 $visitName = $db->table('hr_branches')->where('id', $visit)->get()->getRow()->name;
@@ -4186,6 +4448,11 @@ $request->setGlobal('get', []);
 $workDefaultsMarkup = $defaultPages->index($company, 'work')->getBody();
 $request->setGlobal('get', ['branch' => (string) $allowed, 'date' => '2000-01-01']);
 $pastWorkDefaults = $defaultPages->index($company, 'work')->getBody();
+check(substr_count($workDefaultsMarkup, 'data-work-tone=') === 7
+    && str_contains($workDefaultsMarkup, 'data-work-section="hours"')
+    && str_contains($pastWorkDefaults, 'data-work-tone="missing"')
+    && str_contains($pastWorkDefaults, 'data-work-tone="disabled"'),
+    'Work defaults distinguish missing assignments, disabled policies and the working-hours editor');
 check(str_contains($pastWorkDefaults, '>2 active</span>') && str_contains($pastWorkDefaults, '>Reset</a>')
     && ! str_contains($pastWorkDefaults, 'id="defaults-editor"') && str_contains($pastWorkDefaults, 'Past settings are read-only.'),
     'Work defaults show a reset action for active filters and keep past dates read-only');
@@ -4740,6 +5007,9 @@ check(json_decode($caseReply->getBody(), true)['location'] === site_url("my-case
     && count($caseEvents->history($sharedCase, 'review')) === 1
     && ! str_contains($createdCase['payload'], $caseInput['description']), 'AJAX submission is idempotent and encrypts the case text');
 
+check(! $confidentialCases->hasInboxCases($attendanceScope, 'routing', (int) $orgAdmin->id),
+    'Shared submissions alone do not enable legacy routing');
+
 // An existing submission predates shared review and keeps the database default on upgrade.
 $legacyCaseKey = bin2hex(random_bytes(16));
 $caseId = (int) $confidentialCases->insert($attendanceScope + [
@@ -4823,6 +5093,13 @@ $sharedEvidenceId = (int) $caseFiles->metadata($sharedCase)[0]['id'];
 $switchCaseActor($firstReviewer);
 $initCaseController($reviewCases);
 $sharedQueue = html_entity_decode($reviewCases->index($company)->getBody());
+check(str_contains($sharedQueue, 'aria-current="page">Shared queue</a>')
+    && ! str_contains($sharedQueue, '>Assigned to me</a>') && ! str_contains($sharedQueue, '>Legacy case routing</a>'),
+    'Branch reviewers default to shared cases without empty legacy tabs');
+$request->setGlobal('get', ['view' => 'assigned']);
+check(str_contains($reviewCases->index($company)->getBody(), 'Shared confidential cases'),
+    'Old assigned bookmarks fall back to the shared queue when empty');
+$request->setGlobal('get', []);
 check(str_contains($sharedQueue, 'Shared confidential cases') && str_contains($sharedQueue, 'Open Case #' . $sharedCaseId)
     && ! str_contains($sharedQueue, 'Open Case #' . $caseId) && ! str_contains($sharedQueue, $caseInput['description']),
     'Enabled branch HR sees shared case metadata without inheriting unassigned older cases');
@@ -4887,6 +5164,8 @@ check(str_contains($routingMarkup, 'Assign reviewer') && str_contains($routingMa
 $initCaseController($reviewCases);
 $request->setGlobal('get', ['view' => 'routing']);
 $routingQueueMarkup = $reviewCases->index($company)->getBody();
+check(str_contains($routingQueueMarkup, '>Legacy case routing</a>') && ! str_contains($routingQueueMarkup, '>Assigned to me</a>'),
+    'An older routable case enables routing without enabling personal assignments');
 check(str_contains(html_entity_decode($routingQueueMarkup), 'Routing details for Case #' . $caseId)
     && ! str_contains($routingQueueMarkup, $caseInput['subject']), 'Routing queue lists only case references and routing metadata');
 $request->setGlobal('get', ['view' => 'routing', 'q' => 'Case #' . $caseId, 'status' => 'Submitted']);
@@ -4941,6 +5220,9 @@ check($reviewCases->detail($company, $sharedCaseId)->getStatusCode() === 404
 $db->table('hr_access_grants')->where($attendanceScope + ['id' => $reviewerGrant['id']])->update(['revoked_at' => null]);
 $request->setGlobal('get', ['view' => 'assigned']);
 $reviewQueueMarkup = $reviewCases->index($company)->getBody();
+$request->setGlobal('get', ['view' => 'assigned', 'q' => 'unmatched-case-reference']);
+check(str_contains($reviewCases->index($company)->getBody(), 'aria-current="page">Assigned to me</a>'),
+    'An empty filtered result keeps an accessible assigned queue visible');
 $request->setGlobal('get', []);
 check(str_contains(html_entity_decode($reviewQueueMarkup), 'Open Case #' . $caseId)
     && ! str_contains($reviewQueueMarkup, $caseInput['description']), 'The reviewer queue links to assigned cases without showing their contents');
@@ -5368,6 +5650,7 @@ echo "Passed grouped role permissions, employee View, Create and Update enforcem
 require __DIR__ . '/module-action-permissions-smoke.php';
 require __DIR__ . '/performance-review-smoke.php';
 require __DIR__ . '/opening-leave-smoke.php';
+require __DIR__ . '/assigned-leave-policy-smoke.php';
 $catalogAdmin = new App\Modules\Organizations\Services\Administration($db);
 $catalogScope = ['tenant_id' => $tenant, 'company_id' => $company];
 $entry = ['kind' => 'department', 'name' => 'Scoped audit sample', 'permissions' => '[]', 'details' => null];

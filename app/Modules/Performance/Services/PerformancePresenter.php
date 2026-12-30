@@ -85,8 +85,14 @@ final class PerformancePresenter
             $reviewYear = (int) $review['review_year'];
             $scores = json_decode($review['scores'], true, flags: JSON_THROW_ON_ERROR);
             $scoresByLabel = [];
+            $breakdown = [];
             foreach (PerformanceRating::CRITERIA as $key => $label) {
                 $scoresByLabel[$label] = $scores[$key] . ' / 10';
+                $breakdown[] = [
+                    'label' => $key === 'communication' ? 'Communication' : $label,
+                    'description' => $label,
+                    'marks' => (int) $scores[$key],
+                ];
             }
             $canReview = $canDecide && PerformanceRating::canDecidePending($review, $actor);
             $actions = [['label' => 'View rating', 'href' => "#performance-review-$id", 'editor' => true, 'quiet' => true, 'icon' => 'file']];
@@ -111,17 +117,26 @@ final class PerformancePresenter
                 ($rejected ? 'Proposed monthly increase' : 'Monthly increase') => $this->money($review['increment_minor'], $review['currency']),
                 ($rejected ? 'Proposed revised monthly pay' : 'Revised monthly pay') => $this->money($review['revised_minor'], $review['currency']),
             ] : [];
-            $payCells = $rejected ? ['—', '—', '—'] : [$month, PerformanceRating::decimal($bps) . '%', $pay['Revised monthly pay'] ?? ''];
+            $payCells = [];
+            if ($canSeePay) {
+                $payCells = $rejected ? [null, null] : [
+                    ['value' => PerformanceRating::decimal($bps) . '%', 'caption' => 'From ' . $month],
+                    ['value' => $pay['Revised monthly pay'], 'caption' => $review['state'] === 'approved' ? 'Approved' : 'Proposed'],
+                ];
+            }
             $scoreBadge = self::scoreBadge($review);
+            $reviewer = $review['state'] === 'pending' ? $review['reviewer_label'] : null;
             $rows[] = [
                 'name' => (string) $reviewYear, 'subtitle' => 'Submitted ' . $this->time($review['submitted_at'], $today),
-                'cells' => [$scoreBadge, self::badge($review['state']), $review['state'] === 'pending' ? $review['reviewer_label'] : '',
-                    ...($canSeePay ? $payCells : [])],
+                'cells' => [$scoreBadge, ['status' => self::badge($review['state']), 'reviewer' => $reviewer], ...$payCells],
                 'actions' => $actions,
             ];
             $details[] = [
                 'id' => $id, 'year' => $reviewYear, 'scores' => $scoresByLabel, 'score' => $scoreBadge['badge'],
                 'scoreTone' => $scoreBadge['tone'],
+                'breakdown' => $breakdown, 'reviewer' => $reviewer,
+                'percentage' => (int) $review['total_marks'] * 2, 'marks' => (int) $review['total_marks'],
+                'submitted' => $this->time($review['submitted_at'], $today),
                 'status' => self::badge($review['state']), 'recommendation' => PerformanceRating::decimal((int) $review['recommended_bps']) . '%',
                 'ratingNote' => $review['rating_note'], 'pay' => $pay,
                 'overrideNote' => $canSeePay ? $review['override_note'] : null, 'decisionNote' => $canSeePay ? $review['decision_note'] : null,
@@ -149,13 +164,22 @@ final class PerformancePresenter
             $maximum = $minimum - 1;
         }
         return [
-            'path' => $path, 'details' => $details, 'ratingForms' => $editors, 'canSeePay' => $canSeePay, 'currency' => $currency,
+            'path' => $path, 'details' => $details, 'latestRating' => $details[0] ?? null,
+            'ratingForms' => $editors, 'canSeePay' => $canSeePay, 'currency' => $currency,
             'criteria' => PerformanceRating::CRITERIA, 'bands' => PerformanceRating::BANDS, 'bandLabels' => $bandLabels,
             'salaryPreview' => array_reverse($salaryPreview), 'components' => EmployeePayrollProfiles::COMPONENTS, 'latestYear' => $year,
             'collection' => [
                 'key' => 'employee-performance-reviews', 'heading' => 'Yearly performance history', 'nameColumn' => 'Review year',
-                'columns' => ['Score', 'Status', 'Approval by', ...($canSeePay ? ['Effective month', 'Increment', 'Revised monthly pay'] : [])],
-                'rows' => $rows, 'responsiveRows' => true, 'empty' => 'No annual ratings have been recorded.',
+                'columns' => ['Score', 'Review status', ...($canSeePay ? ['Increment', 'Revised monthly pay'] : [])],
+                'cellViews' => [
+                    1 => 'App\Modules\Performance\Views\review_status',
+                    2 => 'App\Modules\Performance\Views\pay_cell',
+                    3 => 'App\Modules\Performance\Views\pay_cell',
+                ],
+                'rows' => $rows, 'responsiveRows' => true,
+                'empty' => $canRate
+                    ? 'No reviews yet. Choose Add yearly rating to score the five criteria and preview the recommended increment.'
+                    : 'No annual ratings have been recorded.',
             ],
         ];
     }

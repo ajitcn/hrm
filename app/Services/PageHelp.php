@@ -14,8 +14,8 @@ final class PageHelp
         $route = preg_replace('~(?<=/)[0-9]+(?=/|$)~', ':id', $route);
         $route = preg_replace('~^(org/payroll/drafts/:id/attendance/people/)[^/]+$~', '$1:id', $route);
 
-        if ($route === 'org/payroll/preparation' && $view === 'attendance') {
-            $route .= '@attendance';
+        if ($route === 'org/payroll/preparation' && in_array($view, ['attendance', 'summary'], true)) {
+            $route .= '@' . $view;
         }
 
         // Match only known routes. Identifiers and query values never enter the help text.

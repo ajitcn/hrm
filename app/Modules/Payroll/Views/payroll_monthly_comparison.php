@@ -16,7 +16,7 @@
             'Continuing employees with pay changes' => 'info',
         ]], ['saveData' => false]) ?>
         <div class="table-wrap" role="region" aria-label="Payroll totals comparison" tabindex="0">
-            <table>
+            <table class="payroll-amounts">
                 <thead><tr>
                     <th scope="col">Company totals</th>
                     <th scope="col"><?= esc($comparison['previousMonth']) ?></th>
@@ -27,9 +27,9 @@
                     <?php foreach ($comparison['totals'] as $amount): ?>
                         <tr>
                             <th scope="row"><?= esc($amount['label']) ?></th>
-                            <td><?= esc($amount['previous']) ?></td>
-                            <td><?= esc($amount['current']) ?></td>
-                            <td><strong><?= esc($amount['delta']) ?></strong></td>
+                            <td data-caption="<?= esc($comparison['previousMonth'], 'attr') ?>"><?= esc($amount['previous']) ?></td>
+                            <td data-caption="<?= esc($comparison['currentMonth'], 'attr') ?>"><?= esc($amount['current']) ?></td>
+                            <td data-caption="Change"><strong><?= esc($amount['delta']) ?></strong></td>
                         </tr>
                     <?php endforeach ?>
                 </tbody>

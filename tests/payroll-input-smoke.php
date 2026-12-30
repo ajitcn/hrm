@@ -17,9 +17,34 @@ $inputForm = [
 ];
 
 $switchCaseActor($payrollReader);
+$expectInputFailure = static function (callable $operation, string $message): void {
+    try {
+        $operation();
+    } catch (DomainException) {
+        return;
+    }
+    throw new RuntimeException($message);
+};
+$instantInput = array_replace($inputForm, [
+    'month' => '2001-01', 'reference' => 'IMMEDIATE-TEST', 'request_key' => bin2hex(random_bytes(16)),
+    'submission_state' => 'approved', 'approval_reason' => 'Synthetic checked amount',
+]);
+$expectInputFailure(fn () => $inputService->create($attendanceScope, $payrollAuthor, $instantInput), 'Input permission alone cannot auto approve');
+$expectInputFailure(fn () => $inputService->create($attendanceScope, $reviewer, ['approval_reason' => ''] + $instantInput), 'Approval needs a reason');
+$instantId = $inputService->create($attendanceScope, $reviewer, $instantInput);
+check($inputService->create($attendanceScope, $reviewer, $instantInput) === $instantId
+    && $inputModel->record($attendanceScope, $instantId)['state'] === 'approved'
+    && count($inputHistory->history($attendanceScope, $instantId)) === 3, 'Immediate HR approval preserves all transitions and replays safely');
 $request->setGlobal('get', ['month' => '2001-07']);
 $initWork($inputController);
 $list = $inputController->index($company)->getBody();
+check(str_contains($list, 'No one-time adjustments for July 2001')
+    && str_contains(html_entity_decode($list), '/payroll/salaries?month=2001-07'), 'Empty adjustments link to the selected salary month');
+$request->setGlobal('get', ['month' => '2001-07', 'q' => 'no matching adjustment']);
+$filteredInputs = html_entity_decode($inputController->index($company)->getBody());
+check(str_contains($filteredInputs, 'Clear filters') && str_contains($filteredInputs, '/payroll/inputs?month=2001-07'),
+    'An empty search can be cleared without changing payroll month');
+$request->setGlobal('get', ['month' => '2001-07']);
 check(str_contains($list, 'id="new-payroll-input" data-record-editor') && str_contains($list, '<details class="filter-panel">'),
     'One-time payroll input creation uses the standard record page and centered editor');
 $request->setMethod('POST');
@@ -35,14 +60,6 @@ check(json_decode($ajaxCreate->getBody(), true)['location'] === site_url("$input
 check($inputService->create($attendanceScope, $payrollAuthor, $inputForm) === $inputId
     && count($inputHistory->history($attendanceScope, $inputId)) === 1, 'Create retries are idempotent');
 
-$expectInputFailure = static function (callable $operation, string $message): void {
-    try {
-        $operation();
-    } catch (DomainException) {
-        return;
-    }
-    throw new RuntimeException($message);
-};
 $expectInputFailure(fn () => $inputService->create($attendanceScope, $payrollAuthor, array_replace($inputForm, [
     'reference' => 'test-bonus-01', 'request_key' => bin2hex(random_bytes(16)), 'month' => '2001-08',
 ])), 'A normalized source reference must not be counted twice for the same employee');
@@ -100,8 +117,9 @@ $initWork($prep);
 $prepMarkup = html_entity_decode($prep->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 check(preg_match('~<dt>Approved</dt>\s*<dd>1</dd>~', $prepMarkup) === 1
     && str_contains($prepMarkup, "payroll/inputs?month=2001-08&branch_id=$workBranch")
-    && preg_match('~<a class="button"\s+href="' . preg_quote(site_url("organization/$company/payroll/drafts") . '?month=2001-08', '~') . '"~', $prepMarkup) === 1,
-    'Payroll preparation leads with drafts and keeps the adjustment link scoped to the selected period and branch');
+    && str_contains($prepMarkup, 'href="#prepare-month" data-editor-trigger')
+    && str_contains($prepMarkup, site_url("organization/$company/payroll/drafts") . '?month=2001-08'),
+    'Payroll preparation offers direct preparation and draft history and keeps the adjustment link scoped to the selected period and branch');
 check(str_contains($prepMarkup, 'aria-label="Payroll pages"')
     && str_contains($prepMarkup, 'href="' . site_url("organization/$company/payroll/preparation") . '?month=2001-08" aria-current="page"'),
     'Payroll navigation identifies the current page and preserves the month');

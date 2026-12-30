@@ -44,6 +44,20 @@ final class PayrollInputPresenter
         $key = $month->format('Y-m');
         $bookmarks = ['month' => $key] + array_diff_key($filters, ['page' => true]);
         $rows = array_map($this->row(...), array_slice($records, 0, 25));
+        $filtered = $filters['q'] !== '' || $filters['state'] !== '' || $filters['category'] !== ''
+            || $filters['branch_id'] !== '' || $filters['page'] > 1;
+        $empty = $filtered
+            ? 'No adjustments match this view. Clear filters to see all inputs for ' . $month->format('F Y') . '.'
+            : 'No one-time adjustments for ' . $month->format('F Y') . '. Regular salaries and scheduled deduction plans are handled separately.';
+        if (! $filtered && $canCreate && $recovery === null) {
+            $empty .= ' Choose Add payroll input for a bonus, incentive or reimbursement. Skip this step if none are needed.';
+        } elseif (! $canCreate) {
+            $empty .= $employees === [] ? ' There are no other eligible employee records for this account.'
+                : ' Adding adjustments requires INR or BDT payroll.';
+        }
+        $emptyAction = $filtered
+            ? ['label' => 'Clear filters', 'href' => site_url($this->path) . '?month=' . $key]
+            : ['label' => 'View employee salaries', 'href' => site_url(dirname($this->path) . '/salaries') . '?month=' . $key, 'icon' => 'people'];
         $form = $this->form($key, $currency, '', '', '');
         $hidden = ['request_key' => bin2hex(random_bytes(16))];
         $source = null;
@@ -62,6 +76,7 @@ final class PayrollInputPresenter
             'path' => $this->path, 'month' => $key, 'currency' => $currency, 'canCreate' => $canCreate,
             'employees' => array_map($this->employeeOption(...), $employees),
             'editorTitle' => $source === null ? 'Add payroll input' : 'Schedule advance recovery',
+            'emptyAction' => $rows === [] ? $emptyAction + ['quiet' => true] : null,
             'form' => $form, 'hidden' => $hidden, 'source' => $source,
             'categories' => PayrollInputs::CATEGORIES, 'states' => PayrollInputs::STATES,
             'statusTabs' => PayrollQueueTabs::forStates($this->path, PayrollInputs::STATES, $filters['state'], $bookmarks),
@@ -72,7 +87,7 @@ final class PayrollInputPresenter
             'collection' => [
                 'key' => 'payroll-inputs', 'heading' => $month->format('F Y'), 'nameColumn' => 'Employee',
                 'columns' => ['Recorded branch', 'Input type', 'Amount', 'Source reference', 'Status'],
-                'rows' => $rows, 'meta' => count($rows) . ' on this page', 'empty' => 'No payroll inputs match the selected month and filters.',
+                'rows' => $rows, 'meta' => count($rows) . ' on this page', 'empty' => $empty,
             ],
         ];
     }

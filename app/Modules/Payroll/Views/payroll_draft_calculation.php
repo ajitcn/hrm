@@ -1,7 +1,7 @@
 <?php if (isset($runNavigation)): ?>
     <?= view('App\Modules\Payroll\Views\payroll_run_navigation', ['runNavigation' => $runNavigation], ['saveData' => false]) ?>
 <?php endif ?>
-<section class="card record-panel">
+<section class="card record-panel payroll-stage-summary">
     <?php ob_start(); ?>
         <?php if ($calculation['status'] !== null): ?><span class="badge badge-neutral"><?= esc($calculation['status']) ?></span><?php endif ?>
     <?= view('components/record_toolbar', ['toolbar' => [
@@ -13,11 +13,11 @@
         ]], ['saveData' => false]) ?>
     <?php endif ?>
     <?php if ($calculation['counts'] !== []): ?>
-        <p class="muted">
-            <?= (int) $calculation['counts']['calculated'] ?> calculated ·
-            <?= (int) $calculation['counts']['blocked'] ?> need review ·
-            <?= (int) $calculation['counts']['excluded'] ?> excluded
-        </p>
+        <div class="payroll-checks">
+            <span class="badge employee-status-badge" data-status-tone="success"><?= (int) $calculation['counts']['calculated'] ?> calculated</span>
+            <span class="badge employee-status-badge" data-status-tone="<?= $calculation['counts']['blocked'] ? 'warning' : 'neutral' ?>"><?= (int) $calculation['counts']['blocked'] ?> need review</span>
+            <span class="badge employee-status-badge" data-status-tone="neutral"><?= (int) $calculation['counts']['excluded'] ?> excluded</span>
+        </div>
     <?php endif ?>
     <?php if ($calculation['block'] !== null): ?><p role="status"><?= esc($calculation['block']) ?></p><?php endif ?>
     <?php if ($calculation['recordedAt'] !== null): ?>
@@ -78,7 +78,7 @@
             <label><?= esc(workspace_text('Reason')) ?><textarea name="reason" rows="3" maxlength="250" required></textarea></label>
             <div class="workspace-actions">
                 <button type="button" class="quiet" data-record-editor-close><?= esc(workspace_text('Cancel')) ?></button>
-                <button type="submit"><?= esc(workspace_text('Save calculation draft')) ?></button>
+                <button type="submit"><?= isset($calculation['capture']['next']) ? 'Save &amp; review statutory amounts' : esc(workspace_text('Save calculation draft')) ?></button>
             </div>
         <?= form_close() ?>
     </section>

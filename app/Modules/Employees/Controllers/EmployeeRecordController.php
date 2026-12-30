@@ -77,6 +77,14 @@ abstract class EmployeeRecordController extends OrganizationController
             'openingLeaveTypes' => AdminAccess::canCreateEmployees($permissions) || AdminAccess::canUpdateEmployees($permissions)
                 ? (new LeaveTypeModel($db))->tracked($scope) : [],
         ];
+        if ($org['country'] === 'IN' && $org['currency'] === 'INR'
+            && $db->fieldExists('starting_profile', 'hr_employee_onboarding_salary')
+            && ! array_diff(['employees', 'payroll_inputs'], $permissions)) {
+            $period = (new \DateTimeImmutable('now', new \DateTimeZone($org['timezone'])))->format('Y-m');
+            $data['startingDefaults'] = (new \App\Modules\Payroll\Models\PayrollApplicabilityModel($db))
+                ->defaultsForMonth($scope, $period . '-01');
+            $data['startingPeriod'] = $period;
+        }
         if (in_array('attendance_location', $permissions, true)) {
             [, , , $data['locationBranchIds']] = $this->authorize((int) $org['id'], 'attendance_location');
         }

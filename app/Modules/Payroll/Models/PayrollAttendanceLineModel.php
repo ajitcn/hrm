@@ -18,6 +18,11 @@ final class PayrollAttendanceLineModel extends OrganizationScopedModel
         return $this->cycle($scope, $sheet)->where('candidate_key', $candidate)->orderBy('revision', 'DESC')->get(1)->getRowArray();
     }
 
+    public function lastChange(array $scope, array $sheet): int
+    {
+        return (int) $this->cycle($scope, $sheet)->selectMax('id')->get()->getRowArray()['id'];
+    }
+
     public function current(array $scope, array $sheet): array
     {
         $ids = $this->cycle($scope, $sheet)->selectMax('id')->groupBy('candidate_key');

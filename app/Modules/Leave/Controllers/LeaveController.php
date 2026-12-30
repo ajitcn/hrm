@@ -33,7 +33,7 @@ abstract class LeaveController extends OrganizationController
             'featureView' => sprintf('App\Modules\Leave\Views\%s', $view),
             'navigationKey' => match ($view) {
                 'org_holidays' => 'holidays',
-                'org_leave_setup' => 'leave-setup',
+                'org_leave_setup', 'org_leave_policies' => 'leave-setup',
                 'org_leave_rules' => 'leave-rules',
                 'org_leave_credits' => 'leave-credits',
                 'org_leave_routing' => 'leave-routing',

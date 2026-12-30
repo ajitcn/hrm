@@ -4,6 +4,7 @@ namespace App\Modules\Employees\Services;
 
 use App\Modules\Employees\Models\EmployeeModel;
 use App\Modules\Employees\Models\ProfileRequestModel;
+use App\Modules\Organizations\Models\OrganizationReadModel;
 use App\Modules\Organizations\Services\Administration;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
@@ -70,6 +71,7 @@ final class ProfileChanges
         $employees = new EmployeeModel($this->db);
         $admin = new Administration($this->db);
         $admin->write(function () use ($scope, $employeeId, $requestId, $actor, $decision, $employees, $admin): void {
+            (new OrganizationReadModel($this->db))->lock($scope);
             $employees->lockForChange($scope, $employeeId);
             $employee = $employees->requireInOrganization($scope, $employeeId);
             if ((int) $employee['user_id'] === $actor) {
@@ -88,6 +90,9 @@ final class ProfileChanges
                     }
                 }
                 $changes = json_decode($request['changes'], true, flags: JSON_THROW_ON_ERROR);
+                if (isset($changes['phone'])) {
+                    (new EmployeeContacts($this->db, $scope, $employeeId))->reserve('', $changes['phone']);
+                }
                 $employees->updateInOrganization($scope, $employeeId, [
                     'onboarding_profile' => json_encode(array_replace($profile, $changes), JSON_THROW_ON_ERROR),
                 ]);

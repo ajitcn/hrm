@@ -14,6 +14,11 @@
                 </label>
                 <label><?= esc(workspace_text('Effective from')) ?><input type="text" data-date-picker="month" name="effective_month" value="<?= esc($form['effective'], 'attr') ?>" required></label>
             </div>
+            <?php if ($form['presets'] !== []): ?>
+                <small role="status" data-india-presets="<?= esc(json_encode($form['presets'], JSON_THROW_ON_ERROR), 'attr') ?>">
+                    Choose a scheme to see editable India defaults. Check applicability before approval.
+                </small>
+            <?php endif ?>
             <label><?= esc(workspace_text('Treatment')) ?>
                 <select name="coverage" required>
                     <option value="">Select applicable treatment</option>
@@ -27,16 +32,34 @@
                 <div class="field-pair">
                     <label><?= esc(workspace_text('Branch')) ?>
                         <select name="branch_id">
-                            <option value="">Whole company</option>
+                            <option value="">Choose branch</option>
                             <?php foreach ($form['branches'] as $id => $name): ?>
                                 <option value="<?= (int) $id ?>"<?= $form['branch'] === (int) $id ? ' selected' : '' ?>><?= esc($name) ?></option>
                             <?php endforeach ?>
                         </select>
                     </label>
-                    <label>State or union territory
-                        <input name="jurisdiction" maxlength="80" value="<?= esc($form['jurisdiction'], 'attr') ?>">
+                    <label hidden data-pt-picker>State schedule
+                        <select data-pt-state data-pt-presets="<?= esc(json_encode($form['ptPresets'], JSON_THROW_ON_ERROR), 'attr') ?>">
+                            <option value="">Other state or union territory</option>
+                            <?php foreach ($form['ptPresets'] as $state => $preset): ?>
+                                <option value="<?= esc($state, 'attr') ?>"><?= esc($state) ?></option>
+                            <?php endforeach ?>
+                        </select>
                     </label>
                 </div>
+                <label>State or union territory
+                    <input name="jurisdiction" maxlength="80" value="<?= esc($form['jurisdiction'], 'attr') ?>">
+                </label>
+                <small data-pt-message role="status"></small>
+                <div class="workspace-actions" hidden data-pt-actions>
+                    <button type="button" class="quiet" data-pt-mode>Set up monthly slabs</button>
+                </div>
+                <fieldset hidden disabled class="stack" data-pt-editor>
+                    <legend>Automatic PT · Monthly gross in INR</legend>
+                    <small>Enter increasing limits, including the upper amount. The last row covers all higher salaries. Leave February blank to use the normal monthly rate.</small>
+                    <div class="stack" data-pt-rows></div>
+                    <small>Check each schedule against a separate example from your payroll records. Verify the wage basis and employee exemptions before submitting.</small>
+                </fieldset>
             </fieldset>
         </fieldset>
         <fieldset class="stack">
@@ -47,7 +70,7 @@
             </label>
             <small id="statutory-terms-help">Record the applicable wage basis, eligibility, rates or slabs, exceptions and rounding from the cited source.</small>
         </fieldset>
-        <details class="settings-disclosure"<?= $form['formula'] !== '' ? ' open' : '' ?>>
+        <details data-formula-editor class="settings-disclosure"<?= $form['formula'] !== '' ? ' open' : '' ?>>
             <summary>Automatic calculation settings</summary>
             <label>Formula and checked examples (JSON)
                 <textarea name="formula" rows="8" maxlength="16000" spellcheck="false"><?= esc($form['formula']) ?></textarea>
@@ -64,13 +87,17 @@
                     <input name="employer_rate" inputmode="decimal" maxlength="8" value="<?= esc($form['employerRate'], 'attr') ?>">
                 </label>
             </div>
-            <label>Wage limit (INR)
+            <label>Contribution wage cap (INR)
                 <input name="wage_limit" inputmode="decimal" maxlength="11" value="<?= esc($form['wageLimit'], 'attr') ?>">
+                <small data-esi-limit hidden>Leave this blank for ESI. The eligibility threshold belongs in the policy terms.</small>
             </label>
         </details>
+        <?php if ($form['canApproveNow'] ?? false): ?>
+            <?= view('App\Modules\Payroll\Views\submission_choice', ['canApproveNow' => true, 'allowDraft' => false], ['saveData' => false]) ?>
+        <?php endif ?>
         <div class="workspace-actions">
             <button type="button" class="quiet" data-record-editor-close><?= esc(workspace_text('Cancel')) ?></button>
-            <button type="submit"><?= esc(workspace_text('Submit for review')) ?></button>
+            <button type="submit">Save policy</button>
         </div>
     <?= form_close() ?>
 </section>

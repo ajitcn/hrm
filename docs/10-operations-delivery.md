@@ -69,6 +69,18 @@ Finance users with company-wide payroll export access can download the reconcili
 
 Migration **2026-12-15-000021** stores the approved policy and calculation evidence on the workpaper. Bangladesh payroll supports policy-based withholding, a separately reviewed final payroll lock, bank files generated from a reviewed BDT layout, external payment confirmation, and a payment-month filing workpaper and history. Earlier workpapers remain readable and exportable. Capture an approved policy and re-review those amounts before final payroll. [Payroll production acceptance](11-payroll-production-acceptance.md)
 
+## Outgoing email
+
+The provider dropdown fills Gmail or Outlook (Microsoft 365) with port 587 and STARTTLS, and Zoho with port 465 and implicit TLS. Custom SMTP starts with port 587 and requires an approved server. Saved port overrides are retained on opening the form. Personal Outlook.com requires OAuth, which this password-based SMTP client does not support.
+
+1. Apply `php spark migrate --all` for migration `2026-12-28-000002`. Use the existing application encryption key (at least 32 bytes). Keep it backed up separately and do not replace it during setup. Set `app.baseURL` to the public HTTPS address before inviting external users. A localhost link only works on the host machine.
+2. Open **Super Admin → Delivery settings → Configure SMTP**. This sender is shared across organizations. For a custom server the deployment operator can add trusted DNS names with `notifications.smtpAllowedHosts = 'smtp.example.org,relay.example.org'` in the private environment.
+3. Choose 587 with STARTTLS or 465 with implicit TLS. Enter the provider username, SMTP credential or app password and verified sender. Use a provider that supports password authentication. Leave the two switches off, save, then select **Send test email**. Check the signed-in administrator's inbox. Server acceptance alone cannot confirm arrival.
+4. Enable invitations for new employee, user and organization administrator invites. Each new invitation sends one email after the database commit. The separate one-time code expires in 48 hours. If delivery is off or unconfirmed, share the original code privately. Existing invitations are not resent.
+5. Enable announcement notifications to override the existing CI4 email transport for the announcement command below. The switch does not start the command or grant consent. Shield sign-in verification keeps using the original CI4 email configuration.
+
+Edit the sender with a blank password to retain its encrypted credential. Supply a new credential when changing username or server. To roll back, disable both switches and retain the profile table. Revoke the provider credential if retiring the sender.
+
 ## External announcement delivery
 
 1. The platform operator selects requested channels under **Super Admin → Delivery settings**. The employee opts in or out under **My notifications → Delivery preferences**. Verify the sender and receiving mobile number with the delivery owner before enabling a phone channel. Email consent is tied to the employee’s current account email and employees must opt in again after changing it.

@@ -1,3 +1,19 @@
+<nav class="payroll-metrics final-run-shortcuts" aria-label="Final payroll status">
+    <?php foreach ($register['shortcuts'] as $tab): ?>
+        <a href="<?= esc($tab['href'], 'attr') ?>" data-payroll-tone="<?= esc($tab['tone'], 'attr') ?>"<?= $tab['current'] ? ' aria-current="page"' : '' ?>>
+            <span><?= esc($tab['label']) ?></span>
+            <strong><?= (int) $tab['count'] ?></strong>
+        </a>
+    <?php endforeach ?>
+</nav>
+<?php if ($register['chips']): ?>
+    <nav class="salary-active-filters" aria-label="Applied payroll filters">
+        <?php foreach ($register['chips'] as $chip): ?>
+            <a href="<?= esc($chip['href'], 'attr') ?>" aria-label="Remove filter <?= esc($chip['label'], 'attr') ?>"><?= esc($chip['label']) ?> ×</a>
+        <?php endforeach ?>
+        <a href="<?= esc(site_url($register['path']), 'attr') ?>">Clear filters</a>
+    </nav>
+<?php endif ?>
 <?php ob_start(); ?>
     <details class="filter-panel">
         <?= view('components/filter_summary', ['activeFilterCount' => $register['activeCount'], 'context' => ''], ['saveData' => false]) ?>
@@ -20,10 +36,6 @@
         <?= form_close() ?>
     </details>
 <?= view('App\Modules\Payroll\Views\record_collection', ['collection' => $register['collection'] + [
-    'navigation' => view('components/record_action', ['recordAction' => [
-        'label' => 'Open draft runs', 'href' => $register['draftRunsUrl'], 'icon' => 'file', 'quiet' => true,
-    ]], ['saveData' => false]),
     'filters' => ob_get_clean(),
-    'afterToolbar' => view('components/record_status_tabs', ['tabs' => $register['statusTabs'], 'label' => 'Final payroll status'], ['saveData' => false]),
 ]], ['saveData' => false]) ?>
 <?= view('components/pager', $register['pager'], ['saveData' => false]) ?>

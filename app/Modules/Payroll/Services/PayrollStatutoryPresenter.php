@@ -15,6 +15,7 @@ final class PayrollStatutoryPresenter
     public function filters(array $query): array
     {
         return [
+            'month' => PayrollPreparation::month($query['month'] ?? null, $this->zone)?->format('Y-m'),
             'scheme' => $this->option($query['scheme'] ?? null, $this->schemes),
             'state' => $this->option($query['state'] ?? null, PayrollStatutoryPolicies::STATES),
             'page' => min(100000, RecordQuery::positiveId($query['page'] ?? null) ?? 1),
@@ -35,6 +36,7 @@ final class PayrollStatutoryPresenter
             ];
         }
         return [
+            'reset' => $this->path . (isset($filters['month']) ? '?month=' . $filters['month'] : ''),
             'path' => $this->path, 'filters' => $filters, 'form' => $form,
             'schemes' => $this->schemes, 'states' => PayrollStatutoryPolicies::STATES,
             'activeCount' => (int) ($filters['scheme'] !== '') + (int) ($filters['state'] !== ''),
@@ -50,7 +52,15 @@ final class PayrollStatutoryPresenter
     public function form(array $branches, ?array $copy): array
     {
         $active = array_filter($branches, static fn (array $branch): bool => $branch['archived_at'] === null);
+        // Templates are only editor suggestions. Never use them to resolve an approved payroll policy.
+        $presets = [];
+        if ($copy === null && $this->schemes === PayrollStatutoryPolicies::SCHEMES) {
+            $presets = json_decode(file_get_contents(__DIR__ . '/../Config/india-statutory-presets.json'), true, flags: JSON_THROW_ON_ERROR);
+        }
         return [
+            'presets' => $presets,
+            'ptPresets' => isset($this->schemes['pt'])
+                ? json_decode(file_get_contents(__DIR__ . '/../Config/india-pt-presets.json'), true, flags: JSON_THROW_ON_ERROR) : [],
             'title' => $copy === null ? 'Propose statutory policy' : 'Propose a new version',
             'requestKey' => bin2hex(random_bytes(16)), 'schemes' => $this->schemes,
             'branches' => array_column($active, 'name', 'id'), 'treatments' => PayrollStatutoryPolicies::COVERAGE,
@@ -90,6 +100,16 @@ final class PayrollStatutoryPresenter
         if ($record['wage_limit_minor'] !== null) {
             $facts['Recorded wage limit'] = EmployeePayrollProfilePresenter::money((int) $record['wage_limit_minor'], 'INR');
         }
+        if ($record['scheme'] === 'pt' && isset($record['formula'])) {
+            $rule = json_decode($record['formula'], true, flags: JSON_THROW_ON_ERROR)['formula'];
+            if (isset($rule['automatic'])) {
+                $facts['Calculation'] = 'Automatic on monthly gross · INR';
+                $facts[isset($rule['womenBands']) ? 'Men' : 'Monthly slabs'] = $this->slabs($rule['bands']);
+                if (isset($rule['womenBands'])) {
+                    $facts['Women'] = $this->slabs($rule['womenBands']);
+                }
+            }
+        }
         if ($record['decision_at'] !== null) {
             $facts['Decision by'] = $this->actor($record['decision_by'], $record['decision_at']);
             $facts['Decision reason'] = $record['decision_reason'];
@@ -104,6 +124,21 @@ final class PayrollStatutoryPresenter
             'primary' => $decisions[0] ?? ($canPropose
                 ? $this->link('Propose a new version', $this->path . '?copy=' . $id . '#statutory-propose', 'plus', false) : null),
         ];
+    }
+
+    private function slabs(array $bands): string
+    {
+        $money = EmployeePayrollProfilePresenter::decimal(...);
+        $lines = [];
+        foreach ($bands as $band) {
+            $label = $band['to'] === null ? 'Remaining wages' : 'Up to ' . $money($band['to']);
+            $line = $label . ' → ₹' . $money($band['charge']);
+            foreach ($band['months'] as $month => $amount) {
+                $line .= sprintf(' (%02d → ₹%s)', $month, $money($amount));
+            }
+            $lines[] = $line;
+        }
+        return implode(' · ', $lines);
     }
 
     private function formulaForEditor(?array $copy): string
@@ -123,10 +158,17 @@ final class PayrollStatutoryPresenter
             $fields['employee_exempt_at_or_below'] = $money($formula['employeeExemptThrough']);
         }
         if ($copy['scheme'] === 'pt') {
-            $fields['bands'] = array_map(static fn (array $band): array => [
+            $bands = static fn (array $rows): array => array_map(static fn (array $band): array => [
                 'to' => $band['to'] === null ? null : $money($band['to']), 'charge' => $money($band['charge']),
                 'months' => (object) array_map($money, $band['months']),
-            ], $formula['bands']);
+            ], $rows);
+            $fields['bands'] = $bands($formula['bands']);
+            if (isset($formula['automatic'])) {
+                $fields['automatic'] = true;
+            }
+            if (isset($formula['womenBands'])) {
+                $fields['women_bands'] = $bands($formula['womenBands']);
+            }
         }
         if ($copy['scheme'] === 'tds') {
             $taxFields = static fn (array $terms): array => [

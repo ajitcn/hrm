@@ -80,7 +80,8 @@ $statEntryId = (int) $entry['id'];
 check(json_decode($statAjax->getBody(), true)['location'] === site_url("$statPath/$subject")
     && $statSubmit($statForm) === $statEntryId && count($statutoryAmountModel->latestForCalculation($attendanceScope, $statCalcId)) === 1,
     'The shared AJAX form submits exactly one revision and loads it from the scoped queue');
-$expectInputFailure(fn () => $statDecide($statEntryId, 'approved', $reviewer), 'The amount preparer cannot approve their own entry');
+check($statutoryReconciliation->actions($entry, $reviewer, ['payroll_statutory_reconcile'], true) === ['withdrawn'],
+    'Preparation alone cannot approve reconciliation');
 $preApproval = $statutoryAmountController->index($company, $statDraftId, $statCalcId)->getBody();
 check(str_contains($preApproval, 'Awaiting review') && ! str_contains($preApproval, 'INR 26803.69'),
     'Unapproved statutory amounts do not affect the draft balance');
@@ -108,13 +109,15 @@ $guardPayslip = $payslipModel->add($workEmployee, [
 $expectInputFailure(fn () => $statDecide($statEntryId, 'voided'), 'Approvals supporting a filed payslip cannot be voided');
 $payslipModel->review($workEmployee, $guardPayslip, ['state' => 'rejected']);
 $statDecide($statEntryId, 'voided');
-$newStatEntry = $statSubmit(array_replace($statForm, ['previous_id' => (string) $statEntryId, 'request_key' => bin2hex(random_bytes(16))]));
+$newStatEntry = $statSubmit(array_replace($statForm, ['previous_id' => (string) $statEntryId, 'request_key' => bin2hex(random_bytes(16)),
+    'submission_state' => 'approved', 'approval_reason' => 'Synthetic reconciliation decision']));
+check($statutoryAmountModel->latest($attendanceScope, $statCalcId, $subject)['state'] === 'approved', 'HR can approve reconciliation on submission');
 $expectInputFailure(fn () => $statDecide($statEntryId, 'approved'), 'A decision on an earlier revision cannot change the new submission');
-$statDecide($newStatEntry, 'approved');
+$statDecide($newStatEntry, 'approved', $reviewer);
 $versions = $statutoryAmountModel->history($attendanceScope, $statCalcId, $subject);
 check(count($versions) === 2 && $versions[1]['state'] === 'voided' && $versions[1]['decision_at'] !== null
     && $versions[1]['voided_at'] !== null && $versions[0]['state'] === 'approved',
-    'Voiding preserves original approval history and enables a separately reviewed replacement');
+    'Voiding preserves original approval history and enables an HR-approved replacement');
 $switchCaseActor($taskManager);
 $initWork($statutoryAmountController);
 check($statutoryAmountController->employee($company, $statDraftId, $statCalcId, $subject)->getStatusCode() === 403,
@@ -124,3 +127,4 @@ $request->setMethod('GET');
 $request->setGlobal('get', []);
 echo "Passed statutory amount reconciliation, exact reviewed balances, scope, AJAX, revision history and payslip guard.\n";
 require __DIR__ . '/payroll-final-run-smoke.php';
+require __DIR__ . '/salary-deductions-run-smoke.php';

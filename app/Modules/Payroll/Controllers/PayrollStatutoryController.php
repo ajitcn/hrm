@@ -5,7 +5,12 @@ namespace App\Modules\Payroll\Controllers;
 use App\Libraries\RecordQuery;
 use App\Modules\Organizations\Models\OrganizationReadModel;
 use App\Modules\Payroll\Models\PayrollStatutoryPolicyModel;
+use App\Modules\Payroll\Models\PayrollApplicabilityModel;
+use App\Modules\Payroll\Services\PayrollApplicability;
+use App\Modules\Payroll\Services\PayrollDefaultsPresenter;
+use App\Modules\Payroll\Services\PayrollPreparation;
 use App\Modules\Payroll\Services\PayrollStatutoryPolicies;
+use App\Modules\Payroll\Services\PayrollSubmission;
 use App\Modules\Payroll\Services\PayrollStatutoryPresenter;
 use CodeIgniter\Database\Exceptions\DatabaseException;
 use DateTimeZone;
@@ -47,12 +52,53 @@ final class PayrollStatutoryController extends PayrollOrganizationController
                 }
             }
             $form = $presenter->form($branches, $copy);
+            if ($copy === null) {
+                $form['effective'] = $filters['month'] ?? $form['effective'];
+                $form['scheme'] = $filters['scheme'];
+            }
+            $form['canApproveNow'] = PayrollSubmission::allowed($scope, (int) auth()->id(), $permissions, PayrollStatutoryPolicies::REVIEW);
         }
         $queue = $presenter->queue($policies->queue($scope, $filters), $filters, $branches, $form);
         $primary = $form === null ? null : [
             'label' => $form['title'], 'href' => '#statutory-propose', 'icon' => 'plus', 'editor' => true,
         ];
-        return $this->page(compact('org', 'permissions', 'queue') + $view + ['primaryRecordAction' => $primary]);
+        $defaults = null;
+        $settings = new PayrollApplicabilityModel($db);
+        if (PayrollStatutoryPolicies::supports($org) && $form === null) {
+            $view['defaultsNotice'] = 'PF, ESI & PT defaults require organization-wide statutory management permission.';
+        } elseif (PayrollStatutoryPolicies::supports($org) && ! $settings->ready()) {
+            $view['defaultsNotice'] = 'PF, ESI & PT defaults are unavailable until the payroll applicability migration is applied.';
+        } elseif (PayrollStatutoryPolicies::supports($org)) {
+            $zone = new DateTimeZone($org['timezone']);
+            $date = PayrollPreparation::month($this->request->getGet('month'), $zone)
+                ?? new \DateTimeImmutable('now', $zone);
+            $view['payrollMenuMonth'] = $date->format('Y-m');
+            $defaults = (new PayrollDefaultsPresenter($settings))->present($scope, $view['payrollMenuMonth'], false);
+        }
+        return $this->page(compact('org', 'permissions', 'queue', 'defaults') + $view + ['primaryRecordAction' => $primary]);
+    }
+
+    public function defaults(int $companyId)
+    {
+        try {
+            [, $scope, $permissions] = $this->payrollAccess($companyId);
+            if (! in_array(PayrollStatutoryPolicies::MANAGE, $permissions, true)) {
+                return $this->denied();
+            }
+        } catch (DomainException) {
+            return $this->denied();
+        }
+        $page = $this->input('return_to') === 'settings' ? 'settings' : 'statutory';
+        $path = site_url("organization/$companyId/payroll/$page");
+        try {
+            (new PayrollApplicability(db_connect()))->save($scope, (int) auth()->id(), $this->request->getPost());
+            return redirect()->to($path . '?' . http_build_query(['month' => $this->input('effective_month')]))
+                ->with('admin_notice', 'Payroll defaults saved. Capture a fresh payroll draft to use the new deductions.');
+        } catch (DomainException $error) {
+            return redirect()->to($path . '#statutory-defaults')->with('admin_error', $error->getMessage());
+        } catch (DatabaseException $error) {
+            return $this->databaseError($path, $error);
+        }
     }
 
     public function detail(int $companyId, int $id)
@@ -90,7 +136,8 @@ final class PayrollStatutoryController extends PayrollOrganizationController
         $path = site_url("organization/$companyId/payroll/statutory");
         try {
             $id = (new PayrollStatutoryPolicies(db_connect()))->propose($scope, (int) auth()->id(), $this->request->getPost());
-            return redirect()->to("$path/$id")->with('admin_notice', 'Policy submitted for a separate review.');
+            return redirect()->to("$path/$id")->with('admin_notice', $this->input('submission_state') === 'approved'
+                ? 'Policy approved for its effective month.' : 'Policy sent for review.');
         } catch (DomainException $error) {
             return redirect()->to($path . '#statutory-propose')->with('admin_error', $error->getMessage());
         } catch (DatabaseException $error) {

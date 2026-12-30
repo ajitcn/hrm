@@ -69,8 +69,8 @@ final class WorkTaskModel extends OrganizationScopedModel
             ->join('hr_branches b', 'b.id = e.branch_id AND b.tenant_id = e.tenant_id AND b.company_id = e.company_id')
             ->where([
                 'e.tenant_id' => $scope['tenant_id'], 'e.company_id' => $scope['company_id'], 'e.active' => 1,
-                'e.user_id !=' => $actor, 'b.archived_at' => null,
-            ]);
+                'b.archived_at' => null,
+            ])->groupStart()->where('e.user_id !=', $actor)->orWhere('e.user_id', null)->groupEnd();
         if ($branches !== null) {
             $query->whereIn('e.branch_id', $branches ?: [0]);
         }

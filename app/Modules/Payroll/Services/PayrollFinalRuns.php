@@ -107,6 +107,10 @@ final class PayrollFinalRuns
                 }
                 $this->requireAction($run, $snapshot, $permissions, $actor, $action);
                 if ($action === 'locked') {
+                    if (! is_string($form['lock_selection'] ?? null)
+                        || ! hash_equals($run['source_hash'], $form['lock_selection'])) {
+                        throw new DomainException('Select all employees in the current payroll run before locking.');
+                    }
                     $current = $this->snapshots->build($scope, $company, (int) $run['draft_id'], (int) $run['calculation_id'], $actor, $now);
                     if (! hash_equals($run['source_hash'], $this->snapshots->fingerprint($current))) {
                         throw new DomainException('The payroll sources changed after submission. Return this run and prepare a new one.');

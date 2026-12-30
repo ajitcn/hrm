@@ -87,6 +87,9 @@ final class EmployeeSchedule
                 'assignments' => json_encode($assignments, JSON_THROW_ON_ERROR),
             ]);
             $event = $this->onboarding ? 'onboarding_schedule.created' : 'employee_schedule.created';
+            if (!$this->onboarding && $date === (new DateTimeImmutable('today', new DateTimeZone($zone)))->format('Y-m-d')) {
+                (new \App\Modules\Leave\Services\LeaveCredits($this->db))->assigned($admin, $current, $date);
+            }
             $admin->record($actor, $event, (int) $employee['id'],
                 $scope + ['branch_id' => $employee['branch_id']], $latest, ['effective_date' => $date, 'assignments' => $assignments, 'reason' => $reason]);
         });

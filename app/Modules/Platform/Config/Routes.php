@@ -14,6 +14,9 @@ $routes->group('admin', ['filter' => ['session', 'platform']], static function (
     $routes->post('access/(invite|grant)/(:num)/revoke', '\App\Modules\Platform\Controllers\AdministratorsController::revoke/$1/$2');
     $routes->get('audit', '\App\Modules\Platform\Controllers\AuditController::audit');
     $routes->get('delivery', '\App\Modules\Platform\Controllers\TenantDeliveryController::index');
+    $routes->get('delivery/smtp', '\App\Modules\Platform\Controllers\SmtpController::index');
+    $routes->post('delivery/smtp', '\App\Modules\Platform\Controllers\SmtpController::save');
+    $routes->post('delivery/smtp/test', '\App\Modules\Platform\Controllers\SmtpController::test');
     $routes->post('delivery/(:num)', '\App\Modules\Platform\Controllers\TenantDeliveryController::save/$1');
     $routes->post('delivery/(:num)/stripe', '\App\Modules\Platform\Controllers\TenantDeliveryController::linkStripe/$1');
 });

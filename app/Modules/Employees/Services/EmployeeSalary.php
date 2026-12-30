@@ -8,6 +8,7 @@ use App\Modules\Organizations\Services\Administration;
 use App\Modules\Payroll\Models\PayrollFinalEmployeeModel;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
+use App\Modules\Payroll\Services\StartingPayroll;
 
 final class EmployeeSalary
 {
@@ -58,12 +59,18 @@ final class EmployeeSalary
         if ($lastLocked !== null && $salary['effective_month'] <= $lastLocked) {
             throw new DomainException('Choose a salary effective month after the employee’s latest final payroll lock.');
         }
+        $profile = $salary['starting_profile'] ?? null;
+        unset($salary['starting_profile']);
         $id = (int) (new EmployeeSalaryModel($this->db))->insert([
             'tenant_id' => $context['tenant_id'],
             'company_id' => $context['company_id'],
             'employee_id' => $context['employee_id'],
             'created_at' => Administration::now(),
         ] + $salary);
+
+        if ($profile !== null) {
+            (new StartingPayroll($this->db))->attach($admin, $actor, $context, $id, $salary, $profile);
+        }
 
         // Shared audit entries record the change without disclosing compensation.
         $admin->record($actor, 'employee_salary.recorded', $id, $context, null, [

@@ -124,6 +124,7 @@ $summary = (new App\Modules\Reports\Services\OrganizationOperationsOverview($db)
 check($summary['branchCount'] === 1, 'Daily attendance summaries respect authorized branches');
 
 $switchCaseActor($users->findById($adminId));
+require __DIR__ . '/smtp-smoke.php';
 $tenantPlans = new App\Modules\Platform\Models\TenantDeliveryModel($db);
 $profile = $tenantPlans->current($tenant);
 $seatCount = $tenantPlans->activeSeats($tenant);

@@ -2,6 +2,7 @@
     <p class="card empty-state">Apply the one-time payroll inputs migration to open this workspace.</p>
 <?php else: ?>
     <?= view('App\Modules\Payroll\Views\record_collection', ['collection' => $queue['collection'] + [
+        'navigation' => $queue['emptyAction'] ? view('components/record_action', ['recordAction' => $queue['emptyAction']], ['saveData' => false]) : '',
         'filters' => view('App\Modules\Payroll\Views\payroll_input_filters', ['queue' => $queue], ['saveData' => false]),
         'afterToolbar' => view('components/record_status_tabs', ['tabs' => $queue['statusTabs'], 'label' => 'Payroll input status'], ['saveData' => false]),
     ]], ['saveData' => false]) ?>
@@ -9,7 +10,6 @@
     <?php if ($queue['canCreate']): ?>
         <section class="card org-editor" id="new-payroll-input" data-record-editor tabindex="-1">
             <h2><?= esc($queue['editorTitle']) ?></h2>
-            <p class="muted">Save the input as a draft. Open the saved input to submit it for review.</p>
             <?= form_open($queue['path'], ['class' => 'stack', 'autocomplete' => 'off'], $queue['hidden']) ?>
                 <?php if ($queue['source'] !== null): ?>
                     <dl class="attendance-dashboard-facts">
@@ -32,9 +32,10 @@
                     </div>
                 <?php endif ?>
                 <?= view('App\Modules\Payroll\Views\payroll_input_fields', ['fields' => $queue['form']], ['saveData' => false]) ?>
+                <?= view('App\Modules\Payroll\Views\submission_choice', ['canApproveNow' => $queue['canApproveNow'], 'allowDraft' => true], ['saveData' => false]) ?>
                 <div class="workspace-actions">
                     <button type="button" class="quiet" data-record-editor-close><?= esc(workspace_text('Cancel')) ?></button>
-                    <button type="submit"><?= esc(workspace_text('Save draft')) ?></button>
+                    <button type="submit">Save input</button>
                 </div>
             <?= form_close() ?>
         </section>

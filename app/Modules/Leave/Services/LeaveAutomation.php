@@ -6,6 +6,7 @@ use App\Modules\Employees\Models\EmployeeModel;
 use App\Modules\Leave\Models\LeaveLedgerModel;
 use App\Modules\Leave\Models\LeaveRequestModel;
 use App\Modules\Leave\Models\LeaveRuleModel;
+use App\Modules\Leave\Models\LeavePolicyModel;
 use App\Modules\Organizations\Models\OrganizationReadModel;
 use CodeIgniter\Database\BaseConnection;
 use DateTimeImmutable;
@@ -50,7 +51,7 @@ final class LeaveAutomation
                 $result['expiries'] += (int) $rolling->expire($scope, $after, (int) $credit['employee_id'], $now);
             }
         }
-        if ((new LeaveRuleModel($this->db))->hasCreditRules($scope)) {
+        if ((new LeaveRuleModel($this->db))->hasCreditRules($scope) || (new LeavePolicyModel($this->db))->configured($scope)) {
             $employees = new EmployeeModel($this->db);
             $credits = new LeaveCredits($this->db);
             $after = 0;

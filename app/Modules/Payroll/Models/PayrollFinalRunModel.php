@@ -36,7 +36,7 @@ final class PayrollFinalRunModel extends OrganizationScopedModel
 
     public function activeStatus(array $scope, string $month): ?array
     {
-        return $this->inOrganization($scope)->select('id, state, settled_at, published_at')
+        return $this->inOrganization($scope)->select('id, state, settled_at, published_at, draft_id, calculation_id')
             ->where(['month_start' => $month, 'active_slot' => 1])->get(1)->getRowArray();
     }
 
@@ -54,14 +54,46 @@ final class PayrollFinalRunModel extends OrganizationScopedModel
 
     public function register(array $scope, string $state, ?string $month, int $offset): array
     {
-        $query = $this->inOrganization($scope)->select('id, month_start, state, active_slot, prepared_at, decided_at, published_at, settled_at');
-        if ($state !== '') {
+        $query = $this->inOrganization($scope)->select('id, month_start, state, active_slot, prepared_at, decided_at, published_at, settled_at, paid_on');
+        // An unlocked run has no delivery tasks, even when its timestamps are empty.
+        $condition = match ($state) {
+            'unreconciled' => 'settled_at IS NULL',
+            'reconciled' => 'settled_at IS NOT NULL',
+            'unpublished' => 'published_at IS NULL',
+            'published' => 'published_at IS NOT NULL',
+            default => null,
+        };
+        if ($condition !== null) {
+            $query->where('state', 'locked')->where($condition);
+        } elseif ($state !== '') {
             $query->where('state', $state);
         }
         if ($month !== null) {
             $query->where('month_start', $month);
         }
         return $query->orderBy('month_start', 'DESC')->orderBy('id', 'DESC')->get(26, $offset)->getResultArray();
+    }
+
+    public function registerCounts(array $scope, ?string $month): array
+    {
+        // Count the whole selected period without fetching salary snapshots.
+        $query = $this->inOrganization($scope)
+            ->select('state, COUNT(*) AS runs, COUNT(settled_at) AS reconciled, COUNT(published_at) AS published', false)
+            ->groupBy('state');
+        if ($month !== null) {
+            $query->where('month_start', $month);
+        }
+        $counts = ['' => 0, 'pending' => 0, 'locked' => 0, 'unreconciled' => 0, 'unpublished' => 0];
+        foreach ($query->get()->getResultArray() as $row) {
+            $total = (int) $row['runs'];
+            $counts[''] += $total;
+            $counts[$row['state']] = $total;
+            if ($row['state'] === 'locked') {
+                $counts['unreconciled'] = $total - (int) $row['reconciled'];
+                $counts['unpublished'] = $total - (int) $row['published'];
+            }
+        }
+        return $counts;
     }
 
     public function change(array $scope, int $id, array $expected, array $changes): bool

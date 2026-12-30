@@ -95,9 +95,12 @@ final class UsersController extends OrganizationController
         if ($role === 'org_admin' || strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new DomainException('Enter a valid email and organization role.');
         }
-        $code = $admin->invite($actor, $company, $this->number('branch_id'), $role, $email);
-        session()->setFlashdata('invite_code', $code);
-        return 'Invitation created.';
+        $result = $admin->inviteWithDelivery($actor, $company, $this->number('branch_id'), $role, $email);
+        session()->remove('invite_code');
+        if (isset($result['invite_code'])) {
+            session()->setFlashdata('invite_code', $result['invite_code']);
+        }
+        return $result['message'];
     }
 
 }

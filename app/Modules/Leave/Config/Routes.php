@@ -15,6 +15,8 @@ $routes->group('', ['filter' => 'session', 'namespace' => 'App\Modules\Leave\Con
     $routes->get('organization/(:num)/leave', 'LeaveInboxController::index/$1');
     $routes->post('organization/(:num)/leave', 'LeaveInboxController::decide/$1');
     $routes->get('organization/(:num)/leave/setup', 'LeaveSetupController::index/$1');
+    $routes->get('organization/(:num)/leave/policies', 'LeavePolicyController::index/$1');
+    $routes->post('organization/(:num)/leave/policies/(:num)', 'LeavePolicyController::save/$1/$2');
     $routes->post('organization/(:num)/leave/setup', 'LeaveSetupController::save/$1');
     $routes->get('organization/(:num)/leave/holidays', 'HolidaysController::index/$1');
     $routes->post('organization/(:num)/leave/holidays', 'HolidaysController::save/$1');

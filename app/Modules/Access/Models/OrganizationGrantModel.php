@@ -6,6 +6,14 @@ use CodeIgniter\Model;
 
 final class OrganizationGrantModel extends Model
 {
+    public function isOrganizationAdmin(array $scope, int $actor): bool
+    {
+        return $this->db->table('hr_access_grants')->where([
+            'tenant_id' => $scope['tenant_id'], 'company_id' => $scope['company_id'],
+            'user_id' => $actor, 'role' => 'org_admin', 'branch_id' => null, 'revoked_at' => null,
+        ])->countAllResults() > 0;
+    }
+
     public function workspaceOrganizations(int $userId): array
     {
         return $this->db->table('hr_companies c')->select('c.*')->distinct()
@@ -22,6 +30,14 @@ final class OrganizationGrantModel extends Model
                 ->groupEnd()
             ->groupEnd()
             ->orderBy('c.name')->get()->getResultArray();
+    }
+
+    public function hasCompanyHrAuthority(int $userId, array $scope): bool
+    {
+        return $this->db->table('hr_access_grants')->where([
+            'tenant_id' => $scope['tenant_id'], 'company_id' => $scope['company_id'],
+            'user_id' => $userId, 'branch_id' => null, 'revoked_at' => null,
+        ])->whereIn('role', ['hr', 'org_admin'])->countAllResults() > 0;
     }
 
     public function teamGrants(int $userId, array $org): array

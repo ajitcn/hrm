@@ -5,6 +5,7 @@ namespace App\Modules\Employees\Controllers;
 use App\Modules\Access\Services\AdminAccess;
 use App\Modules\Employees\Services\EmployeeRecordEncryption;
 use App\Modules\Employees\Services\EmployeeSensitiveRecords;
+use App\Modules\Payroll\Services\EmployeePayrollProfiles;
 use DomainException;
 use RuntimeException;
 
@@ -60,9 +61,20 @@ final class EmployeeSensitiveRecordsController extends EmployeeRecordController
             }
         }
 
+        $display = [];
+        if ($kind === 'bank' && ! $draft) {
+            $display['note'] = EmployeePayrollProfiles::readOnlyReason($data['employee']);
+            if ($display['note'] === '') {
+                $display['links'][] = [
+                    'label' => 'Add salary structure', 'icon' => 'plus',
+                    'href' => site_url("organization/$companyId/employees/$employeeId/payroll") . '#salary-structure',
+                ];
+            }
+        }
+
         return $this->employeePage($data + compact('path', 'title', 'fields', 'reasons', 'record', 'error', 'canEdit', 'privateActions', 'canReveal', 'canClear')
             + ['viewReasons' => EmployeeSensitiveRecords::VIEW_REASONS]
-            + $this->sectionSummary($data, 'private/' . $kind, $metrics, $draft), 'sensitive_records')->noCache();
+            + $this->sectionSummary($data, 'private/' . $kind, $metrics, $draft, $display), 'sensitive_records')->noCache();
     }
 
     public function reveal(int $companyId, int $employeeId, string $kind, string $owner = 'employee')

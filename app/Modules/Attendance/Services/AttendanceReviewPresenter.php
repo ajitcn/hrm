@@ -32,6 +32,8 @@ final class AttendanceReviewPresenter
             };
             $date = $session['work_date'];
             $row = [
+                'sessionId' => $tapIn !== null && $approvedOut === null ? (int) $session['sort_id'] : null,
+                'comparison' => $approvedOut !== null ? 'Approved correction applied' : '',
                 'name' => $session['employee'],
                 'number' => $session['employee_number'],
                 'branch' => $session['branch_name'],

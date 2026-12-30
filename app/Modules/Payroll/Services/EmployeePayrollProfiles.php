@@ -2,6 +2,8 @@
 
 namespace App\Modules\Payroll\Services;
 
+use App\Modules\Access\Services\AdminAccess;
+use App\Modules\Organizations\Models\OrganizationReadModel;
 use App\Modules\Employees\Models\EmployeeModel;
 use App\Modules\Employees\Models\EmployeeSalaryModel;
 use App\Modules\Employees\Services\EmployeeSalary;
@@ -21,11 +23,16 @@ final class EmployeePayrollProfiles
     {
     }
 
+    public static function readOnlyReason(array $employee): string
+    {
+        if (! $employee['active']) {
+            return 'Salary history is read-only because this employee is inactive.';
+        }
+        return '';
+    }
+
     public function save(array $employee, int $actor, string $currency, array $input): void
     {
-        if ((int) $employee['user_id'] === $actor) {
-            throw new DomainException('Ask another authorized administrator to manage your payroll profile.');
-        }
         $reason = $input['reason'] ?? '';
         if (! is_string($reason) || trim($reason) === '' || mb_strlen($reason) > 200) {
             throw new DomainException('Enter a reason for this payroll profile.');
@@ -45,8 +52,17 @@ final class EmployeePayrollProfiles
 
         $admin = new Administration($this->db);
         $admin->write(function () use ($admin, $actor, $employee, $salary, $components, $ctc, $applicability, $reason): void {
+            $organizations = new OrganizationReadModel($this->db);
+            $organizations->lock($employee);
+            $org = $organizations->activeCompany((int) $employee['company_id'], (int) $employee['tenant_id']);
             $employees = new EmployeeModel($this->db);
             $current = $employees->lockAtExpectedBranch($employee, (int) $employee['id'], true);
+            if (! $org || $org['currency'] !== $salary['currency']
+                || array_diff(['employees', 'payroll_inputs'], AdminAccess::permissionsForBranch(
+                    AdminAccess::organizationAccess($actor, $org), (int) $current['branch_id'],
+                ))) {
+                throw new DomainException('You cannot manage salary structures for this employee.');
+            }
             $model = new EmployeePayrollProfileModel($this->db);
             $latest = $model->latest($current);
             if (($latest['effective_month'] ?? '') >= $salary['effective_month']) {
@@ -78,7 +94,8 @@ final class EmployeePayrollProfiles
                 'created_at' => Administration::now(),
             ]);
             $admin->record($actor, 'employee_payroll_profile.recorded', $id, $current, null,
-                ['effective_month' => $salary['effective_month'], 'reason' => trim($reason)]);
+                ['effective_month' => $salary['effective_month'], 'reason' => trim($reason),
+                    'employee_id' => (int) $current['id'], 'self_edit' => (int) $current['user_id'] === $actor]);
         });
     }
 

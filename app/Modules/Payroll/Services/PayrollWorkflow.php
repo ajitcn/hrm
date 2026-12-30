@@ -59,7 +59,7 @@ final class PayrollWorkflow
             ];
         };
         if ($attendance) {
-            $add('attendance', 'Attendance', 'Review each branch and resolve outstanding attendance corrections.',
+            $add('attendance', 'Attendance', 'Branches become ready automatically after month-end. Resolve exceptions and reopened reviews.',
                 'preparation', $filters + ['view' => 'attendance']);
         }
         $add('salaries', 'Salaries', 'Check pay and deductions. Use the employee menu to make changes before capturing a draft.',

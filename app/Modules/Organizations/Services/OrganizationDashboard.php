@@ -57,6 +57,7 @@ final class OrganizationDashboard
         );
         if ($daily !== null) {
             foreach ($daily['rows'] as $index => $row) {
+                $daily['rows'][$index]['employeeUrl'] = $todayAttendance['branchLinks'][$row['id']];
                 $daily['rows'][$index]['todayTotals'] = $todayAttendance['branchTotals'][$row['id']];
             }
             $settingsBranches = AdminAccess::branchesFor($access, 'branch_defaults') ?? [];
@@ -172,19 +173,19 @@ final class OrganizationDashboard
     ): array {
         $metrics = [];
         if ($employees !== []) {
-            $metrics[] = ['label' => 'Active employees', 'count' => array_sum(array_column($departmentRows, 'people')),
+            $metrics[] = ['label' => 'Active employees', 'context' => $branch > 0 ? 'Selected branch' : 'Accessible branches', 'count' => array_sum(array_column($departmentRows, 'people')),
                 'icon' => 'people', 'tone' => 'accent', 'href' => "$base/employees" . ($branch > 0 ? "?branch=$branch" : '')];
         }
         if ($approvals !== null) {
-            $metrics[] = ['label' => 'Pending reviews', 'count' => $approvals['total'], 'icon' => 'audit', 'tone' => 'amber', 'href' => $approvals['href']];
+            $metrics[] = ['label' => 'Pending reviews', 'context' => 'Your approval scope', 'count' => $approvals['total'], 'icon' => 'audit', 'tone' => 'amber', 'href' => $approvals['href']];
         }
         if ($branch === 0 && in_array('users', $access['company'], true) && count($metrics) < 5) {
             $invitations = (new OrganizationReadModel($this->db))->overviewMetrics($scope, ['users']);
-            $metrics[] = ['label' => 'Pending invitations', 'count' => $invitations['users'][2],
+            $metrics[] = ['label' => 'Pending invitations', 'context' => 'Organization-wide', 'count' => $invitations['users'][2],
                 'icon' => 'mail', 'tone' => 'rose', 'href' => "$base/users"];
         }
         if ($branchAccess !== [] && $branch === 0) {
-            $metrics[] = ['label' => 'Active branches', 'count' => count($branchAccess), 'icon' => 'building', 'tone' => 'violet', 'href' => "$base/branches"];
+            $metrics[] = ['label' => 'Active branches', 'context' => 'Within your access', 'count' => count($branchAccess), 'icon' => 'building', 'tone' => 'violet', 'href' => "$base/branches"];
         }
         return $metrics;
     }

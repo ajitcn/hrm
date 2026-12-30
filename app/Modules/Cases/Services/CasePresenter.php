@@ -32,13 +32,13 @@ final class CasePresenter
             $rows[] = [
                 'name' => $reference, 'cells' => $cells,
                 'actions' => [[
-                    'label' => $routing ? 'Routing details' : 'Open case', 'ariaLabel' => ($routing ? 'Routing details for ' : 'Open ') . $reference,
+                    'label' => $routing ? 'Assignment details' : 'Open case', 'ariaLabel' => ($routing ? 'Assignment details for ' : 'Open ') . $reference,
                     'href' => site_url($path . '/' . $case['id'] . ($routing ? '/routing' : '')), 'quiet' => true, 'compact' => true,
                 ]],
             ];
         }
         $heading = match ($audience) {
-            'shared' => 'Shared confidential cases', 'routing' => 'Case routing', 'review' => 'Assigned to me', default => 'My case submissions',
+            'shared' => 'Shared confidential cases', 'routing' => 'Case assignment', 'review' => 'Assigned to me', default => 'My case submissions',
         };
         $queue = match ($audience) {
             'routing' => ['view' => 'routing'], 'review' => ['view' => 'assigned'], default => [],

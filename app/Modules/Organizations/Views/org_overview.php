@@ -56,6 +56,7 @@
                             </span>
                             <small><?= esc($metric['label']) ?></small>
                             <strong><?= esc(number_format($metric['count'])) ?></strong>
+                            <span class="dashboard-metric-context"><?= esc($metric['context']) ?></span>
                         </a>
                     </li>
                 <?php endforeach ?>

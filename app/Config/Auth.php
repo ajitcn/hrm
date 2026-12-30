@@ -30,6 +30,7 @@ final class Auth extends ShieldAuth
 
     public array $sessionConfig = [
         'field' => 'user',
+        // MonthlyLogin issues fixed-expiry tokens after verification. Disable Shield's rolling cookies.
         'allowRemembering' => false,
         'rememberCookieName' => 'remember',
         'rememberLength' => 30 * DAY,

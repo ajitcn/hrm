@@ -26,6 +26,7 @@ use App\Modules\Platform\Services\SmtpSettings;
     $reject($form);
     $switchCaseActor($users->findById($adminId));
     $reject(['host' => '127.0.0.1'] + $form);
+    $reject(['host' => 'smtp.hostinger.com.example.test'] + $form);
     $reject(['port' => '25'] + $form);
     $settings->save($form);
     $reject($form);
@@ -34,6 +35,8 @@ use App\Modules\Platform\Services\SmtpSettings;
     $page->initController($request, service('response', null, false), service('logger'));
     $html = $page->index()->getBody();
     check(str_contains($html, 'data-smtp-provider') && str_contains($html, 'selected>Gmail</option>')
+        && str_contains($html, 'name="host" list="smtp-servers"')
+        && str_contains($html, 'value="smtp.hostinger.com" data-provider="hostinger"')
         && str_contains($html, 'data-host="smtp.office365.com"') && str_contains($html, 'data-port="465"')
         && SmtpDelivery::providerFor('smtp.zoho.in') === 'zoho'
         && SmtpDelivery::providerFor('smtp.sendgrid.net') === 'custom',
@@ -96,4 +99,10 @@ use App\Modules\Platform\Services\SmtpSettings;
     check((new SmtpProfileModel($db))->current()['password_cipher'] === $profile['password_cipher']
         && (new SmtpDelivery($db))->invitation('manual@example.test', 'test') === 'manual',
         'Blank credential retains the secret and disabled invitations stay manual');
+    $hostinger = ['revision' => '2', 'host' => ' SMTP.HOSTINGER.COM ', 'port' => '465'] + $form;
+    $reject($hostinger);
+    $settings->save(['smtp_password' => bin2hex(random_bytes(20))] + $hostinger);
+    $saved = (new SmtpProfileModel($db))->current();
+    check($saved['host'] === 'smtp.hostinger.com' && (int) $saved['port'] === 465
+        && SmtpDelivery::providerFor($saved['host']) === 'hostinger', 'Typed Hostinger settings save with implicit TLS');
 })();

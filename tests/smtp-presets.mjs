@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { initializeSmtpProvider } from '../public/hrm.js';
 
 const presets = {
+    hostinger: { host: 'smtp.hostinger.com', port: '465' },
     gmail: { host: 'smtp.gmail.com', port: '587' },
     zoho: { host: 'smtp.zoho.com', port: '465' },
     outlook: { host: 'smtp.office365.com', port: '587' },
@@ -29,9 +30,22 @@ for (const [key, preset] of Object.entries(presets)) {
     assert.equal(password.value, '');
     assert.equal(password.required, true);
 }
+host.list = { options: [
+    { value: 'smtp.hostinger.com', dataset: { provider: 'hostinger' } },
+    { value: 'smtp.zoho.in', dataset: { provider: 'zoho' } },
+] };
+host.value = ' SMTP.HOSTINGER.COM ';
+host.dispatchEvent(new Event('input'));
+assert.equal(provider.value, 'hostinger');
+assert.equal(port.value, '465');
+password.value = 'unsaved';
+host.value = 'relay.example.test';
+host.dispatchEvent(new Event('input'));
+assert.equal(provider.value, 'custom');
+assert.equal(password.value, '');
+assert.equal(password.required, true);
 host.value = 'smtp.zoho.in';
-host.selectedOptions = [{ dataset: { provider: 'zoho' } }];
-host.dispatchEvent(new Event('change'));
+host.dispatchEvent(new Event('input'));
 assert.equal(provider.value, 'zoho');
 assert.equal(password.required, false);
 controller.abort();

@@ -61,6 +61,7 @@ final class AttendanceResolution
                 $departure = $missing ? null : (new DateTimeImmutable($session['out_utc']))->setTimezone($zone);
                 $leave = $leaveBranches === null || in_array($branch, $leaveBranches, true);
                 $forms[] = [
+                    'direct' => $access->canApplyDirectly($employee, $branch),
                     'id' => $id, 'name' => $session['name'] . ' · ' . ($row['subtitle'] ?? $row['number'] ?? 'Record #' . $session['employee_id']),
                     'arrival' => $arrival->format('d-m-Y, g:i a T'),
                     'title' => $missing ? 'Resolve missing Tap Out' : 'Correct attendance times',

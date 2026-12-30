@@ -36,7 +36,7 @@ final class AttendanceMonthController extends OrganizationController
         $presenter = new AttendanceMonthPresenter($path, $companyId);
         $data = compact('org', 'permissions') + [
             'section' => 'attendance', 'navigationKey' => 'attendance-month-end',
-            'pageTitle' => 'Attendance month-end', 'pageDescription' => 'Review recorded attendance and resolve outstanding requests by branch and month.',
+            'pageTitle' => 'Attendance month-end', 'pageDescription' => 'Resolve exceptions by branch. Clear months become ready for payroll automatically.',
             'featureView' => 'App\Modules\Attendance\Views\org_attendance_month',
         ];
         if ($branchId === null) {
@@ -78,7 +78,7 @@ final class AttendanceMonthController extends OrganizationController
         );
         $verification = ['label' => 'Employee verification', 'href' => $monthReport['verificationUrl'], 'icon' => 'audit', 'quiet' => true];
         $pageActions = [
-            ...$monthReport['actions'], $verification,
+            ...($monthReport['ready'] ? [$verification, ...$monthReport['actions']] : [...$monthReport['actions'], $verification]),
             ['label' => 'Attendance calendar', 'href' => $monthReport['calendarUrl'], 'icon' => 'calendar'],
             ['label' => 'Daily status', 'href' => $monthReport['dailyUrl'], 'icon' => 'clock'],
         ];
@@ -91,12 +91,15 @@ final class AttendanceMonthController extends OrganizationController
     public function save(int $companyId)
     {
         try {
-            [, $scope, , $branchIds] = $this->authorize($companyId, 'attendance');
+            [$org, $scope, , $branchIds] = $this->authorize($companyId, 'attendance');
             $branch = $this->number('branch') ?? 0;
         } catch (DomainException) {
             return $this->denied();
         }
-        if ($branchIds !== null || $branch === 0) {
+        $service = new AttendanceMonthReview(db_connect());
+        $actor = (int) auth()->id();
+        if ($branch === 0 || ($branchIds !== null && ! in_array($branch, $branchIds, true))
+            || ! $service->canRecord($org, $actor, $branch)) {
             return $this->denied();
         }
 
@@ -109,9 +112,8 @@ final class AttendanceMonthController extends OrganizationController
                 throw new DomainException('Reload the month before changing its review.');
             }
             $action = $this->input('action');
-            $service = new AttendanceMonthReview(db_connect());
             $service->save(
-                $scope, $branch, $month, (int) auth()->id(), $action,
+                $scope, $branch, $month, $actor, $action,
                 $expected, $this->input('source_hash'), $this->input('reason'), new DateTimeImmutable(),
             );
             return $redirect->with('admin_notice', $action === 'reopened' ? 'Attendance review reopened.' : 'Attendance review recorded.');

@@ -42,7 +42,7 @@ final class CaseReviewController extends CaseController
             $queues['assigned'] = ['url' => $url . '?view=assigned', 'label' => 'Assigned to me', 'audience' => 'review'];
         }
         if ($canRoute && $cases->hasInboxCases($scope, 'routing', $actor)) {
-            $queues['routing'] = ['url' => $url . '?view=routing', 'label' => 'Legacy case routing', 'audience' => 'routing'];
+            $queues['routing'] = ['url' => $url . '?view=routing', 'label' => 'Case assignment', 'audience' => 'routing'];
         }
         $this->response->setHeader('Cache-Control', 'private, no-store');
         if ($queues === []) {

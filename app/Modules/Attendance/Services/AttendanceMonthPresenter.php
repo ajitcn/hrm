@@ -46,13 +46,10 @@ final class AttendanceMonthPresenter
         $view = $filters['view'];
         $current = ($latest['state'] ?? null) === 'reviewed';
         $changed = $current && $includeRequests && ! hash_equals($latest['source_hash'], $report['hash']);
-        $state = match (true) {
-            $changed => 'Recheck required',
-            $current && $includeRequests => 'Reviewed',
-            $current => 'Review recorded',
-            ($latest['state'] ?? null) === 'reopened' => 'Reopened',
-            default => 'Awaiting review',
-        };
+        $state = $includeRequests
+            ? AttendanceMonthReview::payrollState($report, $latest, $start, new DateTimeImmutable())
+            : 'Leave access required';
+        $ready = $state === AttendanceMonthReview::READY;
 
         $canRecord = $canReview && $branch['archived_at'] === null;
         $actions = [];
@@ -86,9 +83,10 @@ final class AttendanceMonthPresenter
 
         return [
             'title' => $branch['name'] . ' · ' . $start->format('F Y'), 'state' => $state,
-            'stateTone' => $changed || ($latest['state'] ?? null) === 'reopened' ? 'warning' : ($current ? 'success' : 'neutral'),
+            'stateTone' => $ready ? 'success' : ($state === AttendanceMonthReview::OPEN ? 'info' : 'warning'),
             'totals' => $report['totals'], 'period' => $period, 'tabs' => $tabs, 'view' => $view, 'path' => $this->path,
-            'collection' => $collection, 'block' => $current && ! $changed ? null : $block,
+            'collection' => $collection, 'block' => $ready || ($current && ! $changed) ? null : $block,
+            'ready' => $ready, 'changed' => $changed,
             'actions' => $actions,
             'includesLeave' => $includeRequests, 'archived' => $branch['archived_at'] !== null,
             'revision' => (int) ($latest['revision'] ?? 0), 'sourceHash' => $report['hash'],

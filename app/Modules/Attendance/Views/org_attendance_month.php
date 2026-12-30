@@ -15,6 +15,12 @@
             <li data-attendance-tone="neutral"><span>Approved leave entries</span><strong><?= esc($monthReport['totals']['leave']) ?></strong></li>
             <li data-attendance-tone="<?= $monthReport['totals']['issues'] > 0 ? 'warning' : 'success' ?>"><span>Open exceptions</span><strong><?= esc($monthReport['totals']['issues']) ?></strong></li>
         </ul>
+        <?php if ($monthReport['ready']): ?>
+            <p class="muted attendance-month-note">No branch sign-off needed. Payroll checks attendance again before locking payable days.</p>
+        <?php endif ?>
+        <?php if ($monthReport['changed']): ?>
+            <p class="muted attendance-month-note">Attendance has changed since the last manual review. The status above uses current records.</p>
+        <?php endif ?>
         <?php if ($monthReport['block'] !== null): ?>
             <div class="attendance-month-block" data-attendance-tone="warning">
                 <strong>Review unavailable</strong><p><?= esc($monthReport['block']) ?></p>

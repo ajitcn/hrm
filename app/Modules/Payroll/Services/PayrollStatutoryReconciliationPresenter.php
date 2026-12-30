@@ -22,6 +22,7 @@ final class PayrollStatutoryReconciliationPresenter
         $page = min(100000, RecordQuery::positiveId($query['page'] ?? null) ?? 1);
         $rows = [];
         $counts = ['approved' => 0, 'employees' => 0];
+        $byState = array_fill_keys(array_keys($states), 0);
         $totals = ['employee' => 0, 'employer' => 0, 'balance' => 0];
         $path = $this->calculationPath . '/statutory';
         foreach ($context['calculation']['rows'] as $key => $row) {
@@ -39,6 +40,7 @@ final class PayrollStatutoryReconciliationPresenter
                 $ptLabel = $this->money($requirements['pt']['suggested']) . ' (suggested)';
             }
             $counts['employees']++;
+            $byState[$state]++;
             $before = $row['totals']['beforeStatutory'];
             $reviewed = $state === 'approved' ? $this->amounts->totals($entry, $before) : [];
             if ($reviewed !== []) {
@@ -60,20 +62,31 @@ final class PayrollStatutoryReconciliationPresenter
             $rows[] = [
                 'name' => $name,
                 'cells' => [
-                    ['badge' => $row['branch']], $this->money($before), $ptLabel, $deduction,
+                    ['badge' => $row['branch'], 'tone' => 'info'], $this->money($before), $ptLabel, $deduction,
                     $this->money($reviewed['employer'] ?? null), $this->money($reviewed['balance'] ?? null),
-                    ['badge' => $states[$state], 'active' => $state === 'approved'],
+                    $this->status($state),
                 ],
                 'actions' => [['label' => 'Open reconciliation', 'href' => site_url("$path/$id"), 'icon' => 'file', 'quiet' => true]],
             ];
         }
         $showTotals = $block === null && $counts['approved'] > 0 && $counts['approved'] === $counts['employees'];
+        // Readiness covers the entire run, even when the visible list is filtered or paginated.
+        $outstanding = [];
+        foreach ($byState as $state => $count) {
+            if ($count > 0 && $state !== 'approved') {
+                $outstanding[] = $this->status($state) + [
+                    'count' => $count, 'current' => $filter['status'] === $state && $filter['q'] === '',
+                    'href' => site_url($path) . '?' . http_build_query(['status' => $state]),
+                ];
+            }
+        }
         $offset = ($page - 1) * 25;
         $visible = array_slice($rows, $offset, 25);
         return [
             'path' => $path, 'back' => site_url($this->calculationPath), 'block' => $block,
             'month' => (new DateTimeImmutable($context['calculation']['month']))->format('F Y'),
             'counts' => $counts, 'filter' => $filter, 'states' => $states,
+            'outstanding' => $outstanding, 'readyForFinal' => $showTotals,
             'activeCount' => (int) ($filter['q'] !== '') + (int) ($filter['status'] !== ''),
             'totals' => $showTotals ? [
                 'Employee statutory deductions' => $this->money($totals['employee']),
@@ -87,6 +100,16 @@ final class PayrollStatutoryReconciliationPresenter
                 'empty' => 'No calculated employees match these filters.', 'meta' => count($visible) . ' on this page', 'rows' => $visible,
             ],
         ];
+    }
+
+    private function status(string $state): array
+    {
+        return ['badge' => PayrollStatutoryReconciliation::STATES[$state], 'tone' => match ($state) {
+            'approved' => 'success',
+            'blocked', 'returned', 'voided' => 'danger',
+            'missing', 'pending' => 'warning',
+            default => 'neutral',
+        }];
     }
 
     private function projectedDeductions(array $schemes, int $before): string
@@ -149,7 +172,7 @@ final class PayrollStatutoryReconciliationPresenter
         $path = $this->calculationPath . '/statutory';
         return [
             'name' => $this->name($row), 'branch' => $row['branch'], 'path' => "$path/$employee", 'back' => site_url($path),
-            'status' => ['badge' => PayrollStatutoryReconciliation::STATES[$state], 'active' => $state === 'approved'],
+            'status' => $this->status($state),
             'block' => $block, 'schemes' => $schemes, 'actions' => $editors, 'primary' => $editors[0] ?? null,
             'reference' => $latest['source_reference'] ?? null, 'before' => $this->money($before),
             'employeeDeduction' => $this->money($reviewed['employee'] ?? null), 'employerContribution' => $this->money($reviewed['employer'] ?? null),

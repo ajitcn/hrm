@@ -240,7 +240,7 @@ final class PageHelpCatalog
         'org/attendance' => ['Attendance and work reports', [
             'Choose the records to inspect' => 'Filter by date, branch, employee or report status where available.',
             'Review the work session' => 'Check Tap In, Tap Out, worked time and the employee’s work report.',
-            'Correct a session' => 'Use Resolve Tap Out for an open session or Correct times for a completed one. If there is a work report, open the three-dot menu. Submit the actual times and a reason for independent approval. View correction opens a pending request.',
+            'Correct a session' => 'Use Resolve Tap Out or Correct times. Enter the actual times and a reason. Save correction applies the change immediately for authorized HR. Submit for approval sends it to another reviewer.',
             'Follow up on exceptions' => 'Use Daily status for a date, Attendance register for a range, or Attendance corrections for requested changes.',
         ]],
         'org/attendance/daily' => ['Daily attendance status', [
@@ -266,9 +266,9 @@ final class PageHelpCatalog
         'org/attendance/month-end' => ['Attendance month-end', [
             'Select the branch and payroll month' => 'Check that the review covers the intended period and all relevant employees.',
             'Identify the employee' => 'Check the number below the name. Open source shows only that employee’s sessions for the branch and work date. Use Show all employees in Filters to remove the employee selection.',
-            'Resolve missing Tap Out' => 'Choose Resolve Tap Out, check both actual times and submit a reason. Another authorized reviewer approves the correction. If one already exists, use View correction.',
+            'Resolve missing Tap Out' => 'Choose Resolve Tap Out, check both actual times and enter a reason. Authorized HR can save directly. Use View correction to decide an earlier request.',
             'Review leave' => 'Open pending leave or cancellation requests. Leave and holidays do not close a recorded Tap In.',
-            'Record or reopen the review' => 'Use the available action with a reason. Recheck the status in Process Payroll if attendance changes.',
+            'Check readiness' => 'After local month-end a branch with zero exceptions is ready automatically. Manual sign-off is optional. Explicitly reopening a review puts payroll on hold until the review is recorded again.',
         ]],
         'org/attendance/location' => ['Branch attendance locations', [
             'Choose the branch' => 'Open the branch location editor and check its existing pin and radius.',
@@ -364,7 +364,7 @@ final class PageHelpCatalog
         ]],
         'org/payroll/preparation@attendance' => ['Process Payroll · Attendance', [
             'Set the period and branch' => 'Choose Payroll month and select Apply month. Use Filters to select a single branch when you need to check whether its review is up to date.',
-            'Check the latest review' => 'Use Open month-end on the branch’s row or card. Review outstanding corrections and exceptions before recording or updating the month-end review.',
+            'Resolve exceptions' => 'Clean branches become ready after local month-end. Select Resolve exceptions for outstanding issues. Complete any explicitly reopened review.',
             'Review salaries' => 'Recheck the branch status here, then select Salaries to confirm salary readiness for the same month.',
         ]],
         'org/payroll/inputs|org/payroll/inputs/:id' => ['One-time payroll inputs', [
@@ -393,11 +393,13 @@ final class PageHelpCatalog
             'Choose the payroll month' => 'Choose Apply month to refresh the live inputs. Open Saved drafts to inspect a previous version.',
             'Review the draft scope' => 'Select a summary count to see matching records across all branches. Use Filters to narrow the list. Capturing a draft always includes all branches.',
             'Continue to calculation' => 'Reconcile attendance before opening the calculation workflow.',
+            'Remove a saved draft' => 'Open the draft and choose More actions → Remove draft. Enter a reason. Only company-wide payroll attendance reviewers can remove eligible drafts. A new draft starts a fresh review.',
         ]],
         'org/payroll/drafts/:id/attendance|org/payroll/drafts/:id/attendance/people/:id' => ['Payroll attendance reconciliation', [
             'Review the captured period' => 'Check employee work dates and branch review status against the attendance sources.',
-            'Investigate exceptions' => 'Open the relevant employee or branch details and resolve issues through attendance review.',
-            'Complete reconciliation' => 'Use the available reconciliation or lock action once the source records agree with the payroll period.',
+            'Investigate exceptions' => 'Select Exceptions to see unresolved employees. Open Review to check their dates. All employees shows the complete worksheet.',
+            'Complete reconciliation' => 'Use Approve all eligible when available. Check the employees and payable days before confirming. Lock payroll attendance after every line is approved.',
+            'Start over' => 'On the worksheet, authorized reviewers can choose More actions → Remove draft and enter a reason. Previously locked drafts and protected payroll months cannot be removed. Source records and audit history are retained.',
         ]],
         'org/payroll/drafts/:id/calculation|org/payroll/drafts/:id/calculation/:id' => ['Payroll calculation', [
             'Open the reconciled draft' => 'Confirm the payroll month and check that the attendance review is complete.',

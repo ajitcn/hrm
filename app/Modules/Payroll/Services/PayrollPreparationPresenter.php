@@ -3,6 +3,7 @@
 namespace App\Modules\Payroll\Services;
 
 use App\Libraries\RecordQuery;
+use App\Modules\Attendance\Services\AttendanceMonthReview;
 use DateTimeImmutable;
 use DateTimeZone;
 
@@ -97,44 +98,41 @@ final class PayrollPreparationPresenter
         ];
     }
 
-    public function attendance(array $branches, array $reviews, ?bool $changed, DateTimeImmutable $month, bool $available): array
+    public function attendance(array $branches, array $reviews, array $states, DateTimeImmutable $month, bool $available): array
     {
         $rows = [];
         foreach ($branches as $branch) {
             $id = (int) $branch['id'];
             $receipt = $reviews[$id] ?? null;
-            $state = match ($receipt['state'] ?? null) {
-                'reviewed' => match ($changed) {
-                    true => 'Recheck required',
-                    false => 'Reviewed',
-                    null => 'Review recorded',
-                },
-                'reopened' => 'Reopened',
-                default => 'Awaiting review',
-            };
+            $state = $states[$id]['state'] ?? 'Leave access required';
+            $issues = $states[$id]['issues'] ?? null;
+            $ready = $state === AttendanceMonthReview::READY;
             $path = "organization/{$this->companyId}/attendance/month-end";
             $date = $receipt === null ? '' : (new DateTimeImmutable($receipt['recorded_at']))
                 ->setTimezone(new DateTimeZone($receipt['timezone']))->format('d-m-Y, g:i a T');
             $rows[] = [
                 'name' => $branch['name'],
+                'subtitle' => ($states[$id]['empty'] ?? false) ? 'No recorded activity' : '',
                 'cells' => [
                     ['badge' => $state, 'tone' => match ($state) {
-                        'Reviewed' => 'success',
-                        'Review recorded' => 'info',
+                        AttendanceMonthReview::READY => 'success',
+                        AttendanceMonthReview::OPEN => 'info',
                         default => 'warning',
-                    }], (string) ($receipt['revision'] ?? ''), $date,
+                    }], $issues === null ? '—' : (string) $issues, $date,
                 ],
                 'actions' => [[
-                    'label' => 'Open month-end', 'icon' => 'calendar', 'quiet' => true, 'compact' => true,
+                    'label' => $issues > 0 ? 'Resolve exceptions' : ($ready ? 'View month' : 'Open month-end'),
+                    'icon' => 'calendar', 'quiet' => true, 'compact' => true,
                     'href' => site_url($path) . '?' . http_build_query(['branch' => $id, 'month' => $month->format('Y-m')]),
                 ]],
             ];
         }
+        usort($rows, static fn (array $a, array $b): int => (int) $b['cells'][1] <=> (int) $a['cells'][1]);
         return [
             'counts' => [], 'attendanceAvailable' => $available,
             'collection' => [
                 'key' => 'payroll-preparation-attendance', 'heading' => 'Branch attendance reviews', 'nameColumn' => 'Branch',
-                'columns' => ['Latest review', 'Revision', 'Recorded at'], 'rows' => $available ? $rows : [],
+                'columns' => ['Payroll readiness', 'Exceptions', 'Last manual action'], 'rows' => $available ? $rows : [],
                 'empty' => $available ? 'No branches are available in this attendance scope.' : 'Apply the attendance month-end migration to load review records.',
             ],
         ];

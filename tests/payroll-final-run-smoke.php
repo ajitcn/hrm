@@ -72,6 +72,12 @@ try {
     $lockedPay = $summaryPage->index($company)->getBody();
     check(str_contains($lockedPay, 'Continue to Pay &amp; slips') && str_contains($lockedPay, 'Locked')
         && str_contains($lockedPay, 'Net pay'), 'The locked payroll links to the existing payment and payslip page');
+    $lockedInputPage = new App\Modules\Payroll\Controllers\PayrollInputController();
+    $initWork($lockedInputPage);
+    $lockedInputs = $lockedInputPage->index($company)->getBody();
+    check(str_contains($lockedInputs, 'Payroll locked.') && ! str_contains($lockedInputs, 'id="new-payroll-input"')
+        && ! str_contains($lockedInputs, 'no other eligible employee records'),
+        'Locked payroll inputs keep their history without an unusable creation form');
     $request->setGlobal('get', []);
     $request->setMethod('POST');
     $lockedRun = $finalModel->record($attendanceScope, $id);

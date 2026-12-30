@@ -1,14 +1,14 @@
 <div class="confidential-case-layout">
     <section class="card record-panel confidential-case-summary">
         <?php ob_start(); ?>
-            <a class="button quiet" href="<?= esc($inbox, 'attr') ?>">Case routing queue</a>
+            <a class="button quiet" href="<?= esc($inbox, 'attr') ?>">Case assignment queue</a>
             <?php if ($options !== []): ?>
                 <?= view('components/record_action', ['recordAction' => [
                     'label' => 'Assign reviewer', 'href' => '#case-route', 'editor' => true, 'icon' => 'people',
                 ]], ['saveData' => false]) ?>
             <?php endif ?>
         <?= view('components/record_toolbar', ['toolbar' => [
-            'heading' => 'Case routing details', 'icon' => 'people', 'controls' => ob_get_clean(),
+            'heading' => 'Case assignment details', 'icon' => 'people', 'controls' => ob_get_clean(),
         ]], ['saveData' => false]) ?>
         <dl class="configuration-facts">
             <div><dt>Status</dt><dd><?= view('components/record_cell', ['recordCell' => $statusBadge], ['saveData' => false]) ?></dd></div>

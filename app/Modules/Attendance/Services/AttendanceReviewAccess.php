@@ -61,14 +61,26 @@ final class AttendanceReviewAccess
         return $branches;
     }
 
+    /** Staff entry for another employee requires HR coverage of both placements. */
+    public function canApplyDirectly(array $employee, int $branch): bool
+    {
+        $hrBranches = $this->selfCorrectionBranches();
+        return ($hrBranches === null || array_diff([$branch, (int) $employee['branch_id']], $hrBranches) === [])
+            && $this->canPropose($employee, $branch);
+    }
+
     public function canReviewCorrection(array $employee, array $request, ?int $managerUser): bool
     {
-        if (isset($request['staff_submitted_by']) && in_array($this->actor, [
-            (int) $request['staff_submitted_by'], (int) $employee['user_id'],
-        ], true)) {
-            return false;
-        }
         $branch = (int) $request['branch_id'];
+        $submitter = $request['offboarding_submitted_by'] ?? $request['staff_submitted_by'] ?? null;
+        if ($submitter !== null) {
+            if ($this->actor === (int) $employee['user_id']) {
+                return false;
+            }
+            if ($this->actor === (int) $submitter) {
+                return $this->canApplyDirectly($employee, $branch);
+            }
+        }
         if ($this->actor !== (int) $employee['user_id']) {
             return $this->canReview($employee, $branch, $managerUser);
         }

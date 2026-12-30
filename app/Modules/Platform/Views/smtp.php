@@ -43,12 +43,17 @@
         </select></label>
         <small class="muted" id="smtp-provider-help" aria-live="polite"><?= esc($providers[$provider]['hint'] ?? 'Choose a provider to fill the server, port and encryption.') ?></small>
         <div class="field-pair">
-            <label>SMTP server<select name="host" required>
-                <option value="">Choose server</option>
+            <label>SMTP server
+                <input type="text" name="host" list="smtp-servers" required maxlength="253" autocomplete="off"
+                    autocapitalize="none" spellcheck="false" placeholder="Type or select a server"
+                    value="<?= esc($smtp['host'] ?? '', 'attr') ?>" aria-describedby="smtp-server-help">
+                <small id="smtp-server-help" class="muted">Only approved servers can be saved.</small>
+            </label>
+            <datalist id="smtp-servers">
                 <?php foreach ($hosts as $host => $owner): ?>
-                    <option value="<?= esc($host, 'attr') ?>" data-provider="<?= esc($owner, 'attr') ?>"<?= ($smtp['host'] ?? '') === $host ? ' selected' : '' ?>><?= esc($host) ?></option>
+                    <option value="<?= esc($host, 'attr') ?>" data-provider="<?= esc($owner, 'attr') ?>"></option>
                 <?php endforeach ?>
-            </select></label>
+            </datalist>
             <label>Port and encryption<select name="port" required>
                 <option value="587"<?= (int) $smtp['port'] === 587 ? ' selected' : '' ?>>587 · STARTTLS</option>
                 <option value="465"<?= (int) $smtp['port'] === 465 ? ' selected' : '' ?>>465 · Implicit TLS</option>

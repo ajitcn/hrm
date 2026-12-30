@@ -138,6 +138,10 @@ $live = $overview->build($overviewOrg, $attendanceScope,
 $liveCounts = array_column($live['metrics'], 'count', 'label');
 $liveRows = $live['collection']['rows'];
 check($liveCounts['Tapped in'] === 1 && $liveCounts['Tapped out'] === 1 && $liveCounts['Late arrival'] === 1
+    && isset($liveCounts['Awaiting Tap In'], $liveCounts['Correction pending'])
+    && array_keys($live['branchLinks']) === [$subjectBranch]
+    && str_contains($live['branchLinks'][$subjectBranch], "branch=$subjectBranch&days=14#today-attendance")
+    && $liveRows[0]['shift'] === 'Day' && $liveRows[0]['duration'] === '1h 45m'
     && count($liveRows) === 1 && $liveRows[0]['tapIn'] === '10:15 am' && $liveRows[0]['tapOut'] === '12:00 pm'
     && $liveRows[0]['status']['badge'] === 'Tapped out · Late'
     && array_keys($live['branches']) === [$subjectBranch] && array_keys($live['branchTotals']) === [$subjectBranch]
@@ -146,5 +150,21 @@ check($liveCounts['Tapped in'] === 1 && $liveCounts['Tapped out'] === 1 && $live
 $liveCards = view('App\Modules\Organizations\Views\dashboard_today_attendance', ['attendanceToday' => $live], ['saveData' => false]);
 check(substr_count($liveCards, 'class="dashboard-attendance-card"') === 1
     && str_contains($liveCards, 'Synthetic dashboard late') && str_contains($liveCards, 'Tapped out · Late')
+    && str_contains($liveCards, '1h 45m') && str_contains(html_entity_decode($liveCards), 'attendance_status=pending')
     && ! str_contains($liveCards, '<table'), 'Today’s attendance shows the filtered employee in a compact card');
+foreach ([$subjectBranch, $subjectBranch, $subjectBranch, $subjectBranch, $otherStaff['branch_id']] as $index => $site) {
+    $approvalInsert('hr_employees', $attendanceScope + [
+        'branch_id' => $site, 'name' => "Scroll sample $index", 'active' => 1,
+        'onboarding_profile' => '{"start_date":"2040-08-01"}',
+    ]);
+}
+$scrollList = $overview->build($overviewOrg, $attendanceScope,
+    App\Modules\Access\Services\AdminAccess::organizationAccess($overviewActor, $overviewOrg),
+    $overviewActor, ['attendance_q' => 'Scroll sample', 'attendance_page' => '2'], $liveDate)['todayAttendance'];
+$scrollHtml = view('App\Modules\Organizations\Views\dashboard_today_attendance', ['attendanceToday' => $scrollList], ['saveData' => false]);
+check(count($scrollList['collection']['rows']) === 4 && substr_count($scrollHtml, 'class="dashboard-attendance-card"') === 4
+    && ! str_contains($scrollHtml, 'Scroll sample 4') && ! str_contains($scrollHtml, 'attendance_page')
+    && str_contains($scrollHtml, 'aria-label="Employee attendance" tabindex="0"')
+    && $scrollList['metrics'][0]['selected'] && str_contains($scrollList['metrics'][0]['href'], 'attendance_q=Scroll+sample'),
+    'The scrollable list includes all search matches in scope, even for old page bookmarks');
 echo "Passed organization overview charts, branch and period filtering, and payroll and headcount authorization.\n";

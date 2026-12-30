@@ -8,6 +8,7 @@ use App\Modules\Attendance\Models\AttendanceMonthReviewModel;
 use App\Modules\Attendance\Services\AttendanceMonthReview;
 use App\Modules\Organizations\Models\OrganizationReadModel;
 use App\Modules\Payroll\Models\PayrollInputModel;
+use App\Modules\Payroll\Models\PayrollFinalRunModel;
 use App\Modules\Payroll\Models\PayrollApplicabilityModel;
 use App\Modules\Payroll\Models\PayrollPreparationModel;
 use App\Modules\Payroll\Models\PayrollStatutoryPolicyModel;
@@ -101,8 +102,9 @@ final class PayrollPreparationController extends PayrollOrganizationController
             $selected = $branch === null ? $choices : [$branch => $choices[$branch]];
             $reviews = $attendanceAvailable
                 ? (new AttendanceMonthReviewModel($db))->latestForBranches($scope, array_keys($selected), $month->format('Y-m-d')) : [];
-            $changed = $this->hasAttendanceChanged($companyId, $scope, $branch, $selected, $reviews, $month, $permissions);
-            $content = $presenter->attendance($selected, $reviews, $changed, $month, $attendanceAvailable);
+            $states = $attendanceAvailable
+                ? $this->attendanceStates($companyId, $scope, $selected, $reviews, $month, $permissions) : [];
+            $content = $presenter->attendance($selected, $reviews, $states, $month, $attendanceAvailable);
         } else {
             $employees = (new PayrollPreparation(new PayrollPreparationModel($db)))->employees($scope, $branch, $month, $org['currency']);
             $date = $month->format('Y-m-d');
@@ -128,7 +130,10 @@ final class PayrollPreparationController extends PayrollOrganizationController
             }
             if (! $salaries && $db->tableExists('hr_payroll_inputs') && $db->tableExists('hr_payroll_input_events')) {
                 $inputs = new PayrollInputModel($db);
-                if (($progress['final']['state'] ?? null) !== 'locked') {
+                $locked = isset($progress['final'])
+                    ? $progress['final']['state'] === 'locked'
+                    : (new PayrollFinalRunModel($db))->locked($scope, $date);
+                if (! $locked) {
                     $summary['eligible'] = array_fill_keys(array_column($inputs->employeeOptions($scope, (int) auth()->id()), 'id'), true);
                 }
                 foreach ($inputs->monthEvidence($scope, $date) as $entry) {
@@ -193,7 +198,7 @@ final class PayrollPreparationController extends PayrollOrganizationController
         ];
         if (isset($views['attendance'])) {
             $steps[] = ['label' => 'Check branch attendance', 'icon' => 'calendar', 'href' => $views['attendance'] . '#payroll-preparation-records',
-                'detail' => 'Check month-end reviews and resolve exceptions.'];
+                'detail' => 'Only unresolved exceptions and reopened reviews need attention.'];
         }
         if ($db->tableExists('hr_payroll_inputs')) {
             $steps[] = $adjustments + ['detail' => 'Review one-time earnings, deductions, and recoveries.'];
@@ -244,24 +249,34 @@ final class PayrollPreparationController extends PayrollOrganizationController
         }
     }
 
-    private function hasAttendanceChanged(
-        int $companyId, array $scope, ?int $branch, array $selected, array $reviews, DateTimeImmutable $month, array $permissions,
-    ): ?bool {
-        if ($branch === null || ($reviews[$branch]['state'] ?? null) !== 'reviewed' || ! in_array('leave', $permissions, true)) {
-            return null;
+    private function attendanceStates(
+        int $companyId, array $scope, array $selected, array $reviews, DateTimeImmutable $month, array $permissions,
+    ): array {
+        if (! in_array('leave', $permissions, true)) {
+            return [];
         }
         try {
             [, , , $leaveBranches] = $this->authorize($companyId, 'leave');
-            if ($leaveBranches !== null && ! in_array($branch, $leaveBranches, true)) {
-                return null;
-            }
         } catch (DomainException) {
-            return null;
+            return [];
         }
 
         $actor = (int) auth()->id();
-        $start = AttendanceMonthReview::start($month->format('Y-m'), $selected[$branch]['timezone']);
-        $report = (new AttendanceMonthReview(db_connect()))->report($scope, $branch, $start, $actor, true);
-        return ! hash_equals($reviews[$branch]['source_hash'], $report['hash']);
+        $service = new AttendanceMonthReview(db_connect());
+        $now = new DateTimeImmutable();
+        $states = [];
+        foreach ($selected as $location) {
+            $id = (int) $location['id'];
+            if ($leaveBranches !== null && ! in_array($id, $leaveBranches, true)) {
+                continue;
+            }
+            $start = AttendanceMonthReview::start($month->format('Y-m'), $location['timezone']);
+            $report = $service->report($scope, $id, $start, $actor, true);
+            $states[$id] = [
+                'state' => AttendanceMonthReview::payrollState($report, $reviews[$id] ?? null, $start, $now),
+                'issues' => $report['totals']['issues'], 'empty' => $report['people'] === [],
+            ];
+        }
+        return $states;
     }
 }

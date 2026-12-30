@@ -4,7 +4,7 @@ namespace App\Modules\Access\Controllers;
 
 use CodeIgniter\Shield\Controllers\LoginController;
 use CodeIgniter\HTTP\RedirectResponse;
-use App\Modules\Access\Services\AccountPassword;
+use App\Modules\Access\Services\MonthlyLogin;
 
 final class SignIn extends LoginController
 {
@@ -27,8 +27,16 @@ final class SignIn extends LoginController
         session()->remove('_ci_old_input');
         $user = $authenticator->getUser() ?? $authenticator->getPendingUser();
         if ($user !== null) {
-            AccountPassword::bind((int) $user->id, (string) $user->getPasswordHash(), (string) $user->email);
+            MonthlyLogin::begin($user, $this->request->getPost('remember_month') === '1');
+            MonthlyLogin::finish($response);
         }
+        return $response;
+    }
+
+    public function logoutAction(): RedirectResponse
+    {
+        $response = parent::logoutAction();
+        $response->deleteCookie(MonthlyLogin::COOKIE);
         return $response;
     }
 

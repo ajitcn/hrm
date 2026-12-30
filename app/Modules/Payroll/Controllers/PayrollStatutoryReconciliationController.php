@@ -41,7 +41,7 @@ final class PayrollStatutoryReconciliationController extends PayrollOrganization
             $context, $model->latestForCalculation($scope, $calculationId), $this->request->getGet(),
             $this->currentProblem($service, $scope, $org, $context),
         );
-        if ((new PayrollFinalRunModel($db))->ready()) {
+        if ($workspace['readyForFinal'] && (new PayrollFinalRunModel($db))->ready()) {
             $workspace['finalUrl'] = site_url($this->calculationPath($companyId, $draftId, $calculationId) . '/final');
         }
         $period = $context['calculation']['month'];

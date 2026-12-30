@@ -40,6 +40,7 @@ final class SmtpSettings
             }
             $values[$key] = trim($value);
         }
+        $values['host'] = strtolower($values['host']);
         if (! in_array($values['host'], SmtpDelivery::hosts(), true)
             || ! in_array($form['port'] ?? '', ['465', '587'], true)
             || ! filter_var($values['sender'], FILTER_VALIDATE_EMAIL)) {

@@ -40,15 +40,16 @@ final class PayrollAttendanceEvidence
             }
             $receipt = $receipts[$id] ?? null;
             $ready = $receipt !== null && $receipt['state'] === 'reviewed' && hash_equals($receipt['source_hash'], $report['hash']);
-            $state = match (true) {
-                $now < $start->modify('+1 month') => 'Month open',
-                ! $hasEvidence => 'No recorded activity',
-                $report['totals']['issues'] > 0 => 'Unresolved exceptions',
-                $ready => 'Review verified',
-                default => 'Branch review required',
-            };
-            if (! in_array($state, ['Review verified', 'No recorded activity'], true)) {
-                $block ??= 'Finish the branch attendance reviews before continuing.';
+            $state = AttendanceMonthReview::payrollState($report, $receipt, $start, $now);
+            if ($state !== AttendanceMonthReview::READY) {
+                $block ??= $branch['name'] . ' · ' . match ($state) {
+                    AttendanceMonthReview::OPEN => 'The branch payroll month has not ended.',
+                    AttendanceMonthReview::REOPENED => 'Complete the reopened attendance review.',
+                    default => 'Resolve outstanding attendance exceptions in month-end.',
+                };
+            } else {
+                // Preserve existing worksheet hashes and keep empty branches out of absence inference.
+                $state = ! $hasEvidence ? 'No recorded activity' : ($ready ? 'Review verified' : $state);
             }
             $facts[(int) $id] = [
                 'id' => (int) $id, 'name' => $branch['name'], 'timezone' => $branch['timezone'],
@@ -59,6 +60,20 @@ final class PayrollAttendanceEvidence
         ksort($facts);
         $evidence = ['timezone' => $company['timezone'], 'branches' => $facts];
         return $evidence + ['block' => $block, 'hash' => hash('sha256', json_encode($evidence, JSON_THROW_ON_ERROR))];
+    }
+
+    public static function verified(?string $status): bool
+    {
+        return in_array($status, ['Review verified', AttendanceMonthReview::READY], true);
+    }
+
+    public static function label(string $status): string
+    {
+        return match ($status) {
+            'Review verified' => AttendanceMonthReview::READY,
+            'No recorded activity' => 'Ready for payroll · No recorded activity',
+            default => $status,
+        };
     }
 
     public static function roster(array $people): array

@@ -8,6 +8,11 @@ use DateTimeZone;
 
 final class PayrollInputPresenter
 {
+    private const TONES = [
+        'draft' => 'info', 'pending' => 'warning', 'approved' => 'success',
+        'returned' => 'danger', 'withdrawn' => 'neutral', 'voided' => 'danger',
+    ];
+
     private const ACTIONS = [
         'submit' => ['Submit for review', 'mail'],
         'approve' => ['Approve input', 'audit'],
@@ -40,6 +45,7 @@ final class PayrollInputPresenter
     public function queue(
         array $records, array $branches, array $filters, DateTimeImmutable $month, DateTimeImmutable $default,
         array $employees, string $currency, bool $canCreate, ?array $recovery = null,
+        bool $locked = false, ?int $employeeId = null,
     ): array {
         $key = $month->format('Y-m');
         $bookmarks = ['month' => $key] + array_diff_key($filters, ['page' => true]);
@@ -51,7 +57,7 @@ final class PayrollInputPresenter
             : 'No one-time adjustments for ' . $month->format('F Y') . '. Regular salaries and scheduled deduction plans are handled separately.';
         if (! $filtered && $canCreate && $recovery === null) {
             $empty .= ' Choose Add payroll input for a bonus, incentive or reimbursement. Skip this step if none are needed.';
-        } elseif (! $canCreate) {
+        } elseif (! $canCreate && ! $locked) {
             $empty .= $employees === [] ? ' There are no other eligible employee records for this account.'
                 : ' Adding adjustments requires INR or BDT payroll.';
         }
@@ -65,7 +71,8 @@ final class PayrollInputPresenter
             $advance = $recovery['advance'];
             $employee = $this->employeeOption($recovery['employee']);
             $paymentMonth = substr($advance['paid_on'], 0, 7);
-            $form = $this->form(max($key, $paymentMonth), $currency, 'advance_recovery', '', '') + ['minimumMonth' => $paymentMonth];
+            $firstMonth = $locked ? $month->modify('first day of next month')->format('Y-m') : $key;
+            $form = $this->form(max($firstMonth, $paymentMonth), $currency, 'advance_recovery', '', '') + ['minimumMonth' => $paymentMonth];
             $hidden += ['employee_id' => (string) $employee['id'], 'advance_id' => (string) $advance['id']];
             $source = [
                 'employee' => $employee['label'], 'reference' => $advance['reference'], 'paidOn' => $advance['paid_on'],
@@ -74,7 +81,10 @@ final class PayrollInputPresenter
         }
         return [
             'path' => $this->path, 'month' => $key, 'currency' => $currency, 'canCreate' => $canCreate,
-            'employees' => array_map($this->employeeOption(...), $employees),
+            'locked' => $locked,
+            'employees' => array_map(fn (array $row): array => $this->employeeOption($row) + [
+                'selected' => (int) $row['id'] === $employeeId,
+            ], $employees),
             'editorTitle' => $source === null ? 'Add payroll input' : 'Schedule advance recovery',
             'emptyAction' => $rows === [] ? $emptyAction + ['quiet' => true] : null,
             'form' => $form, 'hidden' => $hidden, 'source' => $source,
@@ -106,15 +116,34 @@ final class PayrollInputPresenter
         $month = substr($row['month_start'], 0, 7);
         $state = PayrollInputs::STATES[$row['state']];
         $amount = EmployeePayrollProfilePresenter::money((int) $row['amount_minor'], $row['currency']);
+        $period = display_month($month);
+        $deduct = in_array($row['category'], PayrollInputs::DEDUCTION_CATEGORIES, true);
+        $summary = match ($row['state']) {
+            'draft' => 'This draft does not affect payroll until approved.',
+            'pending' => in_array('approve', $available, true)
+                ? 'Check the amount and reason before approving or returning this input.'
+                : 'Waiting for a payroll reviewer. This amount is not yet approved.',
+            'returned' => 'The preparer needs to revise this input and resubmit it.',
+            'approved' => 'Approved for this payroll month. Approval does not confirm payment.',
+            'withdrawn' => 'The preparer withdrew this input. It no longer applies to payroll.',
+            'voided' => 'Approval was voided. This input no longer applies to payroll.',
+        };
+        $events = array_map(fn (array $event): array => $this->historyRow($event, $actor), $history);
         return [
             'title' => PayrollInputs::CATEGORIES[$row['category']] . ' · ' . $row['reference'],
+            'category' => PayrollInputs::CATEGORIES[$row['category']],
+            'reference' => $row['reference'], 'tone' => self::TONES[$row['state']],
+            'direction' => $deduct ? 'deduction' : 'addition',
+            'amountLabel' => $deduct ? 'One-time deduction' : 'One-time addition',
+            'summary' => $summary, 'latestNote' => $events[0]['note'] ?? null,
+            'historyLabel' => count($events) === 1 ? '1 revision' : count($events) . ' revisions',
             'employee' => $this->employeeName($row['employee_name'], $row['number']),
             'state' => $state, 'approved' => $row['state'] === 'approved',
             'primary' => $actions[0] ?? null, 'secondary' => array_slice($actions, 1), 'actions' => $actions,
             'url' => $this->path . '/' . $row['id'], 'back' => site_url($this->path) . '?month=' . $month,
-            'reviewTerms' => "$amount · $month" . (isset($row['advance_reference']) ? ' · Payment ' . $row['advance_reference'] : ''),
+            'reviewTerms' => "$amount · $period" . (isset($row['advance_reference']) ? ' · Payment ' . $row['advance_reference'] : ''),
             'fields' => [
-                'Payroll month' => $month, 'Recorded branch' => $row['branch_name'],
+                'Payroll month' => $period, 'Recorded branch' => $row['branch_name'],
                 'Amount' => $amount,
                 'Prepared by' => $this->actor($row['preparer_id'], $actor), 'Reason' => $row['input_reason'],
             ] + (isset($row['advance_reference']) ? ['Advance payment reference' => $row['advance_reference']] : [])
@@ -122,7 +151,7 @@ final class PayrollInputPresenter
             'form' => $this->form($month, $row['currency'], $row['category'],
                 EmployeePayrollProfilePresenter::decimal((int) $row['amount_minor']), $row['input_reason']),
             'revision' => (string) $row['revision'], 'locked' => $locked, 'currencyMatches' => $currencyMatches,
-            'history' => array_map(fn (array $event): array => $this->historyRow($event, $actor), $history),
+            'history' => $events,
         ];
     }
 
@@ -178,7 +207,8 @@ final class PayrollInputPresenter
         return [
             'title' => "Revision {$event['revision']} · " . self::HISTORY[$event['action']],
             'actor' => $this->actor($event['actor_id'], $actor), 'date' => $date->format('d-m-Y, g:i a T'),
-            'type' => PayrollInputs::CATEGORIES[$event['category']], 'month' => substr($event['month_start'], 0, 7),
+            'tone' => self::TONES[$event['state']],
+            'type' => PayrollInputs::CATEGORIES[$event['category']], 'month' => display_month(substr($event['month_start'], 0, 7)),
             'amount' => EmployeePayrollProfilePresenter::money((int) $event['amount_minor'], $event['currency']),
             'reason' => $event['input_reason'], 'note' => $event['action_reason'],
         ];

@@ -116,17 +116,18 @@ final class AttendanceCorrections
     public function proposeTimes(
         array $company, array $scope, int $actor, int $employeeId, int $sessionId, int $branch, string $date,
         string $in, string $out, string $reason, string $key, DateTimeImmutable $now, string $originalOut,
-    ): void {
+    ): string {
         $this->validateRequest($reason, $key);
         $admin = new Administration($this->db);
-        $admin->write(function () use (
+        return $admin->write(function () use (
             $admin, $company, $scope, $actor, $employeeId, $sessionId, $branch, $date, $in, $out, $reason, $key, $now, $originalOut
-        ): void {
+        ): string {
             $this->employees->lockForChange($scope, $employeeId);
             $employee = $this->employees->requireInOrganization($scope, $employeeId, true);
             $session = $this->sessions->findForEmployee($employee, $sessionId);
+            $access = new AttendanceReviewAccess($this->db, $company, $actor);
             if (! $session || (int) $session['branch_id'] !== $branch || $session['work_date'] !== $date
-                || ! (new AttendanceReviewAccess($this->db, $company, $actor))->canPropose($employee, $branch)) {
+                || ! $access->canPropose($employee, $branch)) {
                 throw new DomainException('Choose an attendance record within your review scope.');
             }
 
@@ -142,7 +143,7 @@ final class AttendanceCorrections
             if ($previous !== null) {
                 if ((int) ($previous['staff_submitted_by'] ?? 0) === $actor && (int) $previous['session_id'] === $sessionId
                     && $previous['in_utc'] === $start && $previous['out_utc'] === $end && $previous['reason'] === $reason) {
-                    return;
+                    return $previous['status'];
                 }
                 throw new DomainException('Reload the record before submitting different times.');
             }
@@ -152,12 +153,18 @@ final class AttendanceCorrections
             if ($session['in_utc'] === $start && $session['out_utc'] === $end) {
                 throw new DomainException('Change Tap In or Tap Out before submitting a correction.');
             }
-            $this->recordPending($admin, $employee, $actor, [
+            $requestId = $this->recordPending($admin, $employee, $actor, [
                 'staff_submitted_by' => $actor, 'session_id' => $sessionId, 'work_date' => $date, 'timezone' => $zone,
                 'branch_id' => $branch, 'original_out_utc' => $session['out_utc'], 'in_utc' => $start, 'out_utc' => $end,
                 'reason' => $reason, 'request_key' => $key, 'request_type' => $session['out_utc'] === null && $start === $session['in_utc']
                     ? AttendanceCorrectionType::MISSED_TAP_OUT : AttendanceCorrectionType::OTHER,
             ]);
+            if (! $access->canApplyDirectly($employee, $branch)) {
+                return 'pending';
+            }
+            // Keep the request and its audited decision in the same transaction and employee lock.
+            $this->decide($company, $scope, [$branch], $actor, $requestId, 'approved', $reason);
+            return 'approved';
         });
     }
 
@@ -327,9 +334,6 @@ final class AttendanceCorrections
                 throw new DomainException('You cannot review attendance for this employee.');
             }
             $offboardingSubmitter = $request['offboarding_submitted_by'] ?? null;
-            if ($offboardingSubmitter !== null && (int) $offboardingSubmitter === $actor) {
-                throw new DomainException('Another authorized reviewer must decide this correction.');
-            }
             if ($request['status'] !== 'pending') {
                 if ($request['status'] === $decision && (int) $request['reviewer_id'] === $actor && $request['decision_reason'] === $reason) {
                     return;
@@ -366,6 +370,9 @@ final class AttendanceCorrections
             if ((int) $employee['user_id'] === $actor) {
                 $audit['self_review'] = true;
             }
+            if ((int) ($offboardingSubmitter ?? $request['staff_submitted_by'] ?? 0) === $actor) {
+                $audit['hr_staff_decision'] = true;
+            }
             if ($decision === 'approved' && $sessionId !== null) {
                 if ($offboardingCheckout || $closesOpenBreak) {
                     $audit += $this->closeCheckoutBreak($employee, $sessionId, $request['out_utc']);
@@ -384,7 +391,7 @@ final class AttendanceCorrections
         }
     }
 
-    private function recordPending(Administration $admin, array $employee, int $actor, array $values): void
+    private function recordPending(Administration $admin, array $employee, int $actor, array $values): int
     {
         if ($this->corrections->pendingOn($employee, $values['work_date'])) {
             throw new DomainException('A correction for this work date is already awaiting review.');
@@ -403,6 +410,7 @@ final class AttendanceCorrections
             'work_date' => $values['work_date'], 'session_id' => $values['session_id'], 'request_type' => $values['request_type'] ?? null,
             'proposed_out_utc' => $values['out_utc'], 'reason' => 'Correction submitted for review. Reason saved on the request.',
         ]);
+        return (int) $id;
     }
 
     private function validateInterval(

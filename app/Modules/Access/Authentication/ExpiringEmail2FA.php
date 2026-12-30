@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Modules\Access\Authentication;
 
+use App\Modules\Access\Services\MonthlyLogin;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\I18n\Time;
@@ -35,7 +36,11 @@ final class ExpiringEmail2FA extends Email2FA
 
     public function verify(IncomingRequest $request): RedirectResponse|string
     {
-        return $this->restartExpiredChallenge() ?? parent::verify($request);
+        $result = $this->restartExpiredChallenge() ?? parent::verify($request);
+        if ($result instanceof RedirectResponse && auth('session')->loggedIn()) {
+            MonthlyLogin::finish($result);
+        }
+        return $result;
     }
 
     private function restartExpiredChallenge(): ?RedirectResponse

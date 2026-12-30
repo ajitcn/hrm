@@ -11,6 +11,16 @@
         'heading' => $workspace['month'], 'controls' => ob_get_clean(),
     ]], ['saveData' => false]) ?>
     <p class="muted"><?= (int) $workspace['counts']['approved'] ?> of <?= (int) $workspace['counts']['employees'] ?> employees approved</p>
+    <?php if ($workspace['outstanding']): ?>
+        <nav class="payroll-checks" aria-label="Outstanding statutory checks for all employees">
+            <?php foreach ($workspace['outstanding'] as $item): ?>
+                <a class="badge employee-status-badge" data-status-tone="<?= esc($item['tone'], 'attr') ?>"
+                   href="<?= esc($item['href'], 'attr') ?>"<?= $item['current'] ? ' aria-current="page"' : '' ?>>
+                    <?= esc($item['badge']) ?> · <?= (int) $item['count'] ?>
+                </a>
+            <?php endforeach ?>
+        </nav>
+    <?php endif ?>
     <?php if ($workspace['block'] !== null): ?>
         <p role="status"><?= esc($workspace['block']) ?></p>
     <?php endif ?>

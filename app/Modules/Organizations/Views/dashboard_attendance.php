@@ -16,7 +16,8 @@
                 </header>
                 <dl>
                     <?php foreach (['in' => 'Tapped in', 'out' => 'Tapped out', 'clocked-in' => 'Clocked in',
-                        'late' => 'Late', 'absent' => 'Absent', 'missing-out' => 'Missing Tap Out'] as $key => $label): ?>
+                        'late' => 'Late', 'absent' => 'Absent', 'missing-out' => 'Missing Tap Out',
+                        'waiting' => 'Awaiting Tap In', 'half' => 'Half-day', 'pending' => 'Correction pending'] as $key => $label): ?>
                         <div data-branch-measure="<?= esc($key, 'attr') ?>">
                             <dt><?= esc($label) ?></dt>
                             <dd><?= (int) $row['todayTotals'][$key] ?></dd>
@@ -31,6 +32,8 @@
                         <?php endif ?>
                     </p>
                 <?php endif ?>
+                <a class="dashboard-branch-link" href="<?= esc($row['employeeUrl'], 'attr') ?>"
+                    aria-label="View attendance for <?= esc($row['name'], 'attr') ?>">View employees <?= view('components/icon', ['icon' => 'chevron'], ['saveData' => false]) ?></a>
             </li>
         <?php endforeach ?>
     </ul>

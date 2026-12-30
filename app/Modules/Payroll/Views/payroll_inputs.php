@@ -1,6 +1,9 @@
 <?php if ($queue === null): ?>
     <p class="card empty-state">Apply the one-time payroll inputs migration to open this workspace.</p>
 <?php else: ?>
+    <?php if ($queue['locked']): ?>
+        <p class="card" role="status"><strong>Payroll locked.</strong> Use Filters to select an open month for new adjustments.</p>
+    <?php endif ?>
     <?= view('App\Modules\Payroll\Views\record_collection', ['collection' => $queue['collection'] + [
         'navigation' => $queue['emptyAction'] ? view('components/record_action', ['recordAction' => $queue['emptyAction']], ['saveData' => false]) : '',
         'filters' => view('App\Modules\Payroll\Views\payroll_input_filters', ['queue' => $queue], ['saveData' => false]),
@@ -12,6 +15,9 @@
             <h2><?= esc($queue['editorTitle']) ?></h2>
             <?= form_open($queue['path'], ['class' => 'stack', 'autocomplete' => 'off'], $queue['hidden']) ?>
                 <?php if ($queue['source'] !== null): ?>
+                    <?php if ($queue['locked']): ?>
+                        <p role="status">The selected month is locked. Check the proposed recovery month before saving.</p>
+                    <?php endif ?>
                     <dl class="attendance-dashboard-facts">
                         <div><dt><?= esc(workspace_text('Employee')) ?></dt><dd><?= esc($queue['source']['employee']) ?></dd></div>
                         <div><dt>Advance payment</dt><dd><?= esc($queue['source']['reference']) ?> · <?= esc($queue['source']['paidOn']) ?></dd></div>
@@ -24,7 +30,7 @@
                             <select name="employee_id" required>
                                 <option value=""><?= esc(workspace_text('Select employee')) ?></option>
                                 <?php foreach ($queue['employees'] as $employee): ?>
-                                    <option value="<?= $employee['id'] ?>"><?= esc($employee['label']) ?></option>
+                                    <option value="<?= $employee['id'] ?>"<?= $employee['selected'] ? ' selected' : '' ?>><?= esc($employee['label']) ?></option>
                                 <?php endforeach ?>
                             </select>
                         </label>

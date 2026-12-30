@@ -33,27 +33,71 @@ $reconTap = $approvalInsert('hr_attendance_sessions', $scopeEmployee + [
     'in_utc' => '2002-09-05T03:30:00Z', 'out_utc' => '2002-09-05T12:30:00Z', 'in_key' => bin2hex(random_bytes(16)),
 ]);
 $reviewEvidence = static fn (): array => $monthReview->report($attendanceScope, $workBranch, $reconMonth, $reviewer, true);
-$expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Unreviewed recorded attendance', $testNow),
-    'A branch with recorded evidence must have a reviewed month before reconciliation starts');
+$db->table('hr_attendance_sessions')->where(['id' => $reconTap])->update(['out_utc' => null]);
+$expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Incomplete attendance', $testNow),
+    'A missing checkout prevents payroll reconciliation');
 $quick = new App\Modules\Payroll\Services\PayrollQuickStart($db);
 $quickForm = $quick->form($attendanceScope, $draftCompany, $reconMonth)['fields'];
 $quickRun = static fn (array $form): int => $quick->start($attendanceScope, $reviewer, $attendancePeriod,
     $form['request_key'], $form['source_hash'], 'Open synthetic payroll attendance review');
-$expectInputFailure(fn () => $quickRun($quickForm), 'Quick preparation requires branch review');
+$expectInputFailure(fn () => $quickRun($quickForm), 'Quick preparation blocks unresolved attendance');
 check((new App\Modules\Payroll\Models\PayrollDraftRunModel($db))->byRequest($attendanceScope, $reviewer, $quickForm['request_key']) === null,
     'Blocked preparation does not leave a partial draft');
-$monthReview->save($attendanceScope, $workBranch, $attendancePeriod, $reviewer, 'reviewed', 0, $reviewEvidence()['hash'], 'Synthetic attendance checked', $testNow);
+$db->table('hr_attendance_sessions')->where(['id' => $reconTap])->update(['out_utc' => '2002-09-05T12:30:00Z']);
 $quickForm = $quick->form($attendanceScope, $draftCompany, $reconMonth)['fields'];
 $reconDraftId = $quickRun($quickForm);
 check($quickRun($quickForm) === $reconDraftId, 'Preparing twice reuses the same draft and attendance review');
 $reconPath = "organization/$company/payroll/drafts/$reconDraftId/attendance";
 $reconciliation->workflow($attendanceScope, $reconDraftId, $reviewer, 'open', 0, 'Open synthetic payroll attendance review', $testNow);
 $reconSheet = $sheetModel->forDraft($attendanceScope, $reconDraftId);
+$autoBranch = json_decode($reconSheet['evidence_json'], true, flags: JSON_THROW_ON_ERROR)['branches'][$workBranch];
+check($autoBranch['status'] === 'Ready for payroll' && $autoBranch['receiptId'] === null,
+    'Quick preparation accepts a clean ended branch without inventing a manual review');
 check((int) $reconSheet['cycle'] === 1 && count($eventModel->history($attendanceScope, (int) $reconSheet['id'])) === 1,
     'A replayed worksheet opening records one cycle');
 
 $request->setGlobal('get', []);
 $switchCaseActor($orgAdmin);
+$initWork($reconController);
+$sheetHtml = $reconController->index($company, $reconDraftId)->getBody();
+check(str_contains($sheetHtml, 'id="remove-payroll-draft"') && str_contains($sheetHtml, 'Payable days review'),
+    'Authorized reviewers can remove an open worksheet from its summary page');
+$remover = new App\Modules\Payroll\Services\PayrollDraftRemoval($db);
+$removeModel = new App\Modules\Payroll\Models\PayrollDraftRunModel($db);
+$removeRecord = $removeModel->record($attendanceScope, $reconDraftId);
+$removePermissions = App\Modules\Access\Services\AdminAccess::organizationAccess($reconActor, $draftCompany)['company'];
+$removeToken = $remover->confirmation($attendanceScope, $removeRecord, $removePermissions)['token'];
+$removeReason = 'Synthetic draft replacement';
+$expectInputFailure(fn () => $remover->remove($attendanceScope, (int) $payrollReader->id, $reconDraftId, $removeToken, $removeReason),
+    'A payroll reader cannot remove a draft');
+$expectInputFailure(fn () => $remover->remove($attendanceScope, $reconActor, $reconDraftId, 'stale', $removeReason),
+    'A stale worksheet cannot be removed');
+$db->transBegin();
+try {
+    $initWork($draftController);
+    $request->setMethod('POST');
+    $request->setGlobal('post', ['token' => $removeToken, 'reason' => $removeReason]);
+    $request->setHeader('X-HRM-Form', '1');
+    foreach ([1, 2] as $attempt) {
+        $removeReply = $formFilter->after($request, $draftController->remove($company, $reconDraftId));
+        check(json_decode($removeReply->getBody(), true)['location'] === site_url("organization/$company/payroll/drafts") . '?month=' . $attendancePeriod,
+            'Removal and exact replay return to the selected payroll month');
+    }
+    check($removeModel->record($attendanceScope, $reconDraftId) === null
+        && $removeModel->latest($attendanceScope, $removeRecord['month_start']) === null
+        && $db->table('hr_admin_audit')->where(['action' => 'payroll_draft.removed', 'subject_id' => $reconDraftId])->countAllResults() === 1,
+        'Removal hides the draft and writes one audit event');
+    $expectInputFailure(fn () => $reconciliation->draft($attendanceScope, $reconDraftId), 'Archived worksheets cannot be opened');
+    $expectInputFailure(fn () => $attendanceDrafts->capture($attendanceScope, (int) $removeRecord['prepared_by'], $attendancePeriod,
+        $removeRecord['request_key'], $removeRecord['source_hash'], $removeRecord['reason']), 'Old forms cannot resurrect removed drafts');
+    $replacementId = $quickRun(array_replace($quickForm, ['request_key' => bin2hex(random_bytes(16))]));
+    check((int) $removeModel->record($attendanceScope, $replacementId)['revision'] > (int) $removeRecord['revision'],
+        'Recreating the same payroll inputs allocates a new revision');
+} finally {
+    $request->removeHeader('X-HRM-Form');
+    $request->setMethod('GET');
+    $db->transRollback();
+}
 $initWork($reconLineController);
 check(str_contains($reconLineController->index($company, $reconDraftId, $reconCandidate)->getBody(), 'id="line-submit" data-record-editor'),
     'The payroll attendance calendar uses the shared centered record editor');
@@ -95,7 +139,7 @@ foreach ($reconSources['people'] as $candidate => $person) {
 $db->table('hr_attendance_sessions')->where($scopeEmployee + ['id' => $reconTap])->update(['out_utc' => '2002-09-05T12:35:00Z']);
 $expectInputFailure(fn () => $reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'lock', 1, 'Stale attendance evidence', $testNow),
     'A changed payroll attendance source blocks locking the old review cycle');
-$monthReview->save($attendanceScope, $workBranch, $attendancePeriod, $reviewer, 'reviewed', 1, $reviewEvidence()['hash'], 'Reviewed updated check-out', $testNow);
+$monthReview->save($attendanceScope, $workBranch, $attendancePeriod, $reviewer, 'reviewed', 0, $reviewEvidence()['hash'], 'Reviewed updated check-out', $testNow);
 $reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'restart', 1, 'Review the updated attendance evidence', $testNow);
 $reconSheet = $sheetModel->forDraft($attendanceScope, $reconDraftId);
 check((int) $reconSheet['cycle'] === 2 && $lineModel->current($attendanceScope, $reconSheet) === []
@@ -111,8 +155,11 @@ foreach ($reconSources['people'] as $candidate => $person) {
 $reconciliation->workflow($attendanceScope, $reconDraftId, $reconActor, 'lock', 2, 'Lock reviewed payroll attendance', $testNow);
 $sheet = $sheetModel->lockedForMonth($attendanceScope, $reconMonth->format('Y-m-d'));
 $locked = $eventModel->lockedVersion($attendanceScope, (int) $sheet['id'], 3);
+check($remover->confirmation($attendanceScope, $removeRecord, $removePermissions) === null, 'Locked drafts have no removal action');
+$expectInputFailure(fn () => $remover->remove($attendanceScope, $reconActor, $reconDraftId, $removeToken, $removeReason),
+    'A prior confirmation cannot remove a locked draft');
 $payload = json_decode($locked['payload'], true, flags: JSON_THROW_ON_ERROR);
-check((int) $payload['lines'][$reconCandidate]['payable_units'] === 53 && $payload['branches'][$workBranch]['receiptRevision'] === 2,
+check((int) $payload['lines'][$reconCandidate]['payable_units'] === 53 && $payload['branches'][$workBranch]['receiptRevision'] === 1,
     'The final lock binds the approved payable days and the precise operational review receipt');
 $switchCaseActor($reconReviewer);
 $request->setGlobal('get', ['version' => '3']);

@@ -1,5 +1,9 @@
 # Decision and risk register
 
+## Monthly browser sign-in
+
+Every role must sign in again on the first request from midnight on the first of each month in Asia/Kolkata. Sessions created before this change also require one fresh sign-in. Normal session expiry still applies. Remember me is off by default and restores access on a subsequent GET only until that fixed cutoff. Issue a token only after successful sign-in, including any email challenge. Rotate the validator on restoration without extending the deadline. Sign-out and changes to password or login email revoke remembered access.
+
 ## Client decisions — 9 December 2026
 
 | ID | Decision | Status |
@@ -105,9 +109,17 @@ Organization-wide HR and Organization Admin with preparation and review access m
 
 ## HR self-review of attendance corrections
 
+For staff-entered attendance corrections on another employee, the client now authorizes direct application by HR. An active HR grant must cover both the employee’s current branch and the recorded work branch. Save the request and decision atomically, including the actual actor and reason. HR can decide earlier pending staff submissions within that scope. Do not automatically approve the backlog. Other staff continue to require an independent reviewer. This decision does not change locked payroll, month-end sign-off or unrelated approval workflows.
+
 The organization dashboard and Approvals inbox share one Attendance correction count. Include pending corrections from the signed-in employee in the same organization once, even if another reviewer is required. In that case show View request with the employee's own self-service link. Visibility in this list alone never grants decision rights.
 
-The client approved an additional self-review exception for active employees with an active HR grant. They can approve or reject corrections submitted through their own attendance self-service. A branch HR grant must cover both the request's recorded branch and the employee's current branch. Company-wide HR covers both within the same organization. Other grants cannot extend HR self-review scope. The decision requires a reason and is flagged as self-review in the attendance audit. Legacy Offboarding checkout requests still require a different reviewer.
+The client approved an additional self-review exception for active employees with an active HR grant. They can approve or reject corrections submitted through their own attendance self-service. A branch HR grant must cover both the request's recorded branch and the employee's current branch. Company-wide HR covers both within the same organization. Other grants cannot extend HR self-review scope. The decision requires a reason and is flagged as self-review in the attendance audit.
+
+Authorized HR can also finish their own pending staff corrections and legacy Offboarding Tap Out requests for another employee without a second reviewer. The same HR coverage of both branches is required at decision time. Record the reason and flag the decision as `hr_staff_decision`. New HR attendance corrections and Offboarding Tap Out apply directly. Opening an older request never changes attendance.
+
+## Automatic branch payroll readiness
+
+At the first instant of the next branch-local month, a full report with no unresolved exceptions is ready without an attendance review receipt. Evaluate the status on access and during payroll reconciliation. Do not create an approval or attribute one to a user. Preserve explicit reopen holds and historical review receipts. Re-evaluate changed evidence and invalidate stale worksheets without rewriting locked payroll. An empty branch has no branch exceptions but cannot supply verified absence evidence. Employee payable-day checks and final approvals remain separate.
 
 ## Assigned leave policies
 

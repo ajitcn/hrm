@@ -12,7 +12,7 @@
             'selectedMetric' => $preparation['selectedMetric'] ?? null,
         ], ['saveData' => false]) ?>
     <?php elseif (($preparation['attendanceAvailable'] ?? false) && ! $preparation['period']['branch']): ?>
-        <p class="muted payroll-period-note">Select a branch in Filters to check whether its attendance review needs an update.</p>
+        <p class="muted payroll-period-note">Branches become ready automatically after local month-end. Resolve outstanding exceptions first. Reopened reviews remain on hold.</p>
     <?php endif ?>
 </section>
 <?php endif ?>

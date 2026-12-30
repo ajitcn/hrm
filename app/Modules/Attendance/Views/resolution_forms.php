@@ -9,7 +9,7 @@
                     <p>Recorded Tap Out · <?= esc($form['departure']) ?></p>
                 <?php endif ?>
             </div>
-            <p>Use the actual times on this work date. Another reviewer must approve the change.</p>
+            <p>Use the actual times on this work date. <?= $form['direct'] ? 'Saving applies the correction immediately.' : 'Another reviewer must approve the change.' ?></p>
             <div class="workspace-actions">
                 <label>Actual Tap In<input type="time" name="in" value="<?= esc($form['in'], 'attr') ?>" required></label>
                 <label>Actual Tap Out<input type="time" name="out" value="<?= esc($form['out'], 'attr') ?>" required></label>
@@ -25,7 +25,7 @@
             <?php endif ?>
             <div class="workspace-actions">
                 <button class="quiet" type="button" data-record-editor-close>Cancel</button>
-                <button type="submit">Submit for approval</button>
+                <button type="submit"><?= $form['direct'] ? 'Save correction' : 'Submit for approval' ?></button>
             </div>
         <?= form_close() ?>
     </section>

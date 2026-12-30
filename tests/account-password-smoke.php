@@ -6,6 +6,7 @@ use App\Modules\Access\Controllers\PasswordController;
 use App\Modules\Access\Controllers\SignIn;
 use App\Modules\Access\Filters\CredentialSession;
 use App\Modules\Access\Services\AccountPassword;
+use App\Modules\Access\Services\MonthlyLogin;
 
 foreach (['GET' => 'index', 'POST' => 'update'] as $verb => $method) {
     $router = new CodeIgniter\Router\Router($routes, $request->setMethod($verb));
@@ -33,8 +34,9 @@ $login->initController($request, service('response', null, false), service('logg
 $request->setGlobal('post', ['email' => $accountEmail, 'password' => $newSecret]);
 $login->loginAction();
 check(! auth()->loggedIn() && session('_ci_old_input') === null, 'Failed login does not flash credentials');
-$request->setGlobal('post', ['email' => $accountEmail, 'password' => $currentSecret]);
-$login->loginAction();
+$request->setGlobal('post', ['email' => $accountEmail, 'password' => $currentSecret, 'remember_month' => '1']);
+$passwordLogin = $login->loginAction();
+check(! empty($passwordLogin->getCookie(MonthlyLogin::COOKIE)?->getValue()), 'Remembered login requested before password change');
 check(auth()->loggedIn() && AccountPassword::matches(auth()->user()), 'Login binds the session to its password version');
 $oldBinding = session('hrm_credential');
 $accountId = (int) auth()->id();
@@ -58,6 +60,8 @@ $request->setHeader('X-HRM-Form', '1');
 $changed = $formFilter->after($request, $passwordPage->update());
 $request->removeHeader('X-HRM-Form');
 $freshAccount = $users->findById($accountId);
+check($db->table(config('Auth')->tables['remember_tokens'])->where('user_id', $accountId)->countAllResults() === 0,
+    'Changing a password revokes remembered logins');
 check(json_decode($changed->getBody(), true)['location'] === site_url('account/password')
     && session()->getFlashdata('admin_notice') && AccountPassword::matches($freshAccount)
     && service('passwords')->verify($newSecret, $freshAccount->getPasswordHash())
@@ -66,6 +70,7 @@ check(json_decode($changed->getBody(), true)['location'] === site_url('account/p
 $accountAudit = $db->table('hr_admin_audit')->where(['actor_id' => $accountId, 'action' => 'account.password_changed'])->get()->getResultArray();
 check(count($accountAudit) === 1 && ! str_contains(json_encode($accountAudit), $newSecret), 'Password audit excludes credentials');
 $switchCaseActor($freshAccount);
+session()->set(MonthlyLogin::DEADLINE, MonthlyLogin::deadline());
 session()->set('hrm_credential', $oldBinding);
 check((new CredentialSession())->before($request)?->getHeaderLine('Location') === site_url('login') && ! auth()->loggedIn(),
     'A stale session loses access on its next request');
@@ -99,3 +104,4 @@ check(json_decode($emailReply->getBody(), true)['location'] === site_url('accoun
     'Account owner changes only their own email and Shield accepts only the new login');
 auth()->logout();
 echo "Passed owner-only email change and old/new sign-in checks.\n";
+require __DIR__ . '/monthly-login-smoke.php';

@@ -51,7 +51,7 @@ final class PayrollWeeklyOff
                 $off[$id][$day] = true;
             }
             // A branch without reviewed activity cannot establish an unpaid absence.
-            $verified = $receipts === null || ($receipts[$row['branchId']]['status'] ?? null) === 'Review verified';
+            $verified = $receipts === null || PayrollAttendanceEvidence::verified($receipts[$row['branchId']]['status'] ?? null);
             if ($row['hoursIssue'] !== null) {
                 $issues[$id][$day] = $row['hoursIssue'];
             }

@@ -99,6 +99,10 @@ final class PasswordIdentityModel extends Model
             ])
             ->update(['secret2' => $replacement, 'force_reset' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
 
-        return $updated && $this->db->affectedRows() === 1;
+        if (! $updated || $this->db->affectedRows() !== 1) {
+            return false;
+        }
+        $this->db->table(config('Auth')->tables['remember_tokens'])->where('user_id', $userId)->delete();
+        return true;
     }
 }

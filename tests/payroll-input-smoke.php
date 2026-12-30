@@ -47,6 +47,12 @@ check(str_contains($filteredInputs, 'Clear filters') && str_contains($filteredIn
 $request->setGlobal('get', ['month' => '2001-07']);
 check(str_contains($list, 'id="new-payroll-input" data-record-editor') && str_contains($list, '<details class="filter-panel">'),
     'One-time payroll input creation uses the standard record page and centered editor');
+$request->setGlobal('get', ['month' => '2001-07', 'employee_id' => (string) $subject]);
+$selectedInput = $inputController->index($company)->getBody();
+check(preg_match('~<select name="employee_id"[^>]*>(.*?)</select>~s', $selectedInput, $inputOptions)
+    && str_contains($inputOptions[1], '<option value="' . $subject . '" selected>'),
+    'Direct payroll input links preselect the eligible employee in the selected month');
+$request->setGlobal('get', ['month' => '2001-07']);
 $request->setMethod('POST');
 $request->setGlobal('post', $inputForm);
 $request->setHeader('X-HRM-Form', '1');
@@ -95,9 +101,15 @@ $expectInputFailure(fn () => $inputService->change($attendanceScope, $payrollAut
 $switchCaseActor($orgAdmin);
 $initWork($inputController);
 $reviewMarkup = $inputController->detail($company, $inputId)->getBody();
+check(str_contains($reviewMarkup, 'One-time addition') && str_contains($reviewMarkup, '07-2001')
+    && str_contains($reviewMarkup, 'data-status-tone="warning"') && str_contains($reviewMarkup, '2 revisions'),
+    'The input summary identifies the adjustment, payroll month, pending status and revision count');
 check(str_contains($reviewMarkup, 'id="input-approve" data-record-editor') && str_contains($reviewMarkup, 'id="input-return" data-record-editor')
     && ! str_contains($reviewMarkup, 'id="input-edit"'), 'A separate reviewer can approve or return the entry through the centered forms');
 $inputService->change($attendanceScope, $reviewer, $inputId, ['action' => 'return', 'revision' => '2', 'action_reason' => 'Verify the source amount']);
+$returnedDetail = $inputController->detail($company, $inputId)->getBody();
+check(str_contains($returnedDetail, 'Latest action note') && str_contains($returnedDetail, 'Verify the source amount')
+    && str_contains($returnedDetail, 'data-status-tone="danger"'), 'Returned inputs show the reviewer note above history');
 $inputService->change($attendanceScope, $payrollAuthor, $inputId, [
     'action' => 'edit', 'revision' => '3', 'month' => '2001-08', 'category' => 'bonus',
     'amount' => '870.50', 'input_reason' => 'Corrected private bonus reason',

@@ -92,6 +92,36 @@ try {
         && $listing->listing($attendanceScope, $query, true, [$private]) === []
         && $listing->listing($attendanceScope, ['employee' => 'invalid'] + $query, true, [$workBranch]) === [],
         'Identical names and overlapping employee numbers stay isolated in results and exports');
+    $hrToken = $admin->invite($adminMonthActor, $company, $workBranch, 'hr', 'direct-times@example.test');
+    $admin->accept($hrToken, null, bin2hex(random_bytes(16)));
+    $directHr = $users->findByCredentials(['email' => 'direct-times@example.test']);
+    $directActor = (int) $directHr->id;
+    $switchCaseActor($directHr);
+    $request->setGlobal('get', $exact);
+    $initWork($sourcePage);
+    check(str_contains($sourcePage->index($company)->getBody(), 'Save correction'), 'Branch HR sees the direct save action');
+    $request->setGlobal('post', ['session' => (string) $sessionId, 'in' => '09:00', 'out' => '18:00',
+        'reason' => 'Verified direct checkout', 'key' => bin2hex(random_bytes(16))] + $exact);
+    $initWork($editPage);
+    $editPage->submit($company);
+    $editPage->submit($company);
+    check($db->table('hr_attendance_corrections')->where(['session_id' => $sessionId, 'status' => 'approved',
+        'reviewer_id' => $directActor, 'staff_submitted_by' => $directActor])->countAllResults() === 1
+        && ! in_array('missing_checkout', array_column($getReport()['issues'], 'issue'), true),
+        'HR checkout applies immediately, clears the month exception and replays once');
+    // Simulate a pending proposal created by this HR account before direct save was introduced.
+    $db->table('hr_attendance_corrections')->where('session_id', $completedId)->update(['staff_submitted_by' => $directActor]);
+    $legacyId = (int) $db->table('hr_attendance_corrections')->where('session_id', $completedId)->get()->getRow()->id;
+    $legacyPage = new App\Modules\Attendance\Controllers\CorrectionReviewController();
+    $request->setGlobal('get', ['request' => $legacyId]);
+    $initWork($legacyPage);
+    check(str_contains($legacyPage->index($company)->getBody(), 'Approve correction'), 'HR can act on their existing submission');
+    $request->setGlobal('post', ['request_id' => $legacyId, 'decision' => 'approved', 'reason' => 'Verified existing submission']);
+    $initWork($legacyPage);
+    $legacyPage->decide($company);
+    check($db->table('hr_attendance_corrections')->where(['id' => $legacyId, 'reviewer_id' => $directActor,
+        'status' => 'approved'])->countAllResults() === 1, 'HR can finish a previously pending staff correction');
+    $switchCaseActor($orgAdmin);
 } finally {
     $db->transRollback();
 }
@@ -171,6 +201,13 @@ $db->table('hr_attendance_breaks')->where($attendanceScope + ['id' => $breakId])
     ->update(['end_utc' => '2001-05-12T09:00:00Z', 'open_slot' => null]);
 $db->table('hr_leave_requests')->where($attendanceScope + ['id' => $monthLeaveId])->update(['status' => 'rejected']);
 $ready = $getReport();
+$localCutoff = new DateTimeImmutable('2001-05-31T18:30:00Z');
+check($monthReview::payrollState($ready, null, $monthStart, $localCutoff->modify('-1 second')) === 'Month open'
+    && $monthReview::payrollState($ready, null, $monthStart, $localCutoff) === 'Ready for payroll'
+    && $monthReview::payrollState($ready, null, $monthReview::start($month, 'UTC'), $localCutoff) === 'Month open'
+    && $monthReview::payrollState($initial, null, $monthStart, $localCutoff) === 'Unresolved exceptions'
+    && $monthReview::payrollState($ready, ['state' => 'reopened'], $monthStart, $localCutoff) === 'Reopened',
+    'Automatic branch readiness follows local midnight, unresolved exceptions and deliberate reopening');
 check($ready['totals'] === ['recordedDays' => 1, 'intervals' => 1, 'leave' => 0, 'issues' => 0],
     'Monthly totals include recorded days and completed intervals from the selected branch');
 check($monthReview->reviewBlock($ready, $monthStart, new DateTimeImmutable('2001-05-31T18:29:59Z')) !== null
@@ -189,6 +226,25 @@ check(str_contains($readyMarkup, 'id="month-review-reviewed" data-record-editor'
     && str_contains(html_entity_decode($readyMarkup, ENT_QUOTES | ENT_HTML5, 'UTF-8'),
         '/attendance/verification?' . http_build_query($monthQuery)),
     'Ready months expose the centered review form and employee totals');
+$db->transBegin();
+try {
+    $branchReviewToken = $admin->invite($adminMonthActor, $company, $workBranch, 'hr', 'branch-month-review@example.test');
+    $admin->accept($branchReviewToken, null, bin2hex(random_bytes(16)));
+    $branchReviewer = $users->findByCredentials(['email' => 'branch-month-review@example.test']);
+    $switchCaseActor($branchReviewer);
+    $initWork($monthPage);
+    $request->setGlobal('post', array_replace($monthInput, ['branch' => (string) $allowed, 'source_hash' => $ready['hash']]));
+    check($monthPage->save($company)->getStatusCode() === 403, 'Branch HR cannot record another branch review');
+    $request->setGlobal('post', array_replace($monthInput, ['source_hash' => $ready['hash']]));
+    $initWork($monthPage);
+    $monthPage->save($company);
+    check((int) $receiptModel->latest($attendanceScope, $workBranch, $monthDate)['actor_id'] === (int) $branchReviewer->id,
+        'Authorized branch HR can save the review offered by the month-end page');
+} finally {
+    $switchCaseActor($orgAdmin);
+    $db->transRollback();
+    $initWork($monthPage);
+}
 $request->setGlobal('post', array_replace($monthInput, ['source_hash' => $ready['hash']]));
 $request->setHeader('X-HRM-Form', '1');
 $reply = $formFilter->after($request, $monthPage->save($company));
@@ -203,7 +259,7 @@ check((int) $receipt['revision'] === 1 && $receipt['state'] === 'reviewed'
 $db->table('hr_attendance_breaks')->where($attendanceScope + ['id' => $breakId])->update(['end_utc' => '2001-05-12T09:15:00Z']);
 $request->setGlobal('get', $monthQuery);
 $initWork($monthPage);
-check(str_contains($monthPage->index($company)->getBody(), 'Recheck required'), 'Changes to source records make a published review stale');
+check(str_contains($monthPage->index($company)->getBody(), 'changed since the last manual review'), 'Changes to source records make a published review stale');
 $request->setGlobal('post', array_replace($monthInput, ['action' => 'reopened', 'revision' => '1', 'reason' => 'Recheck the corrected break']));
 $monthPage->save($company);
 $request->setGlobal('get', $monthQuery + ['view' => 'history']);

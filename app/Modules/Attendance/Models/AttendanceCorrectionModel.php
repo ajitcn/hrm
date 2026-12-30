@@ -37,12 +37,9 @@ final class AttendanceCorrectionModel extends OrganizationScopedModel
         ?int $requestId = null, string $search = '', string $requestType = '', ?array $selfCorrectionBranches = [],
         ?array $ownReviewIds = null,
     ): array {
-        $query = $this->reviewQueue($scope, $branches, $reviewBranches, $actor, $reviewed, $selfCorrectionBranches, true);
+        $query = $this->reviewQueue($scope, $branches, $reviewBranches, $actor, $reviewed, $selfCorrectionBranches, true, $requestId);
         if ($ownReviewIds !== null) {
             $query->where('e.user_id', $actor)->whereIn('hr_attendance_corrections.id', $ownReviewIds ?: [0]);
-        }
-        if ($requestId !== null) {
-            $query->where('hr_attendance_corrections.id', $requestId);
         }
         if ($search !== '') {
             $query->like('e.name', $search);
@@ -59,16 +56,30 @@ final class AttendanceCorrectionModel extends OrganizationScopedModel
 
     public function reviewQueue(
         array $scope, ?array $branches, ?array $reviewBranches, int $actor, bool $reviewed = false,
-        ?array $selfCorrectionBranches = [], bool $includeSubmitted = false,
+        ?array $selfCorrectionBranches = [], bool $includeSubmitted = false, ?int $requestId = null,
     ): BaseBuilder {
         $query = $this->withinBranches($scope, $branches)
             ->join('hr_employees e', 'e.id = hr_attendance_corrections.employee_id AND e.tenant_id = hr_attendance_corrections.tenant_id AND e.company_id = hr_attendance_corrections.company_id')
-            ->join('hr_employees m', 'm.id = e.manager_id AND m.tenant_id = e.tenant_id AND m.company_id = e.company_id AND m.active = 1', 'left')
-            ->whereIn('hr_attendance_corrections.status', $reviewed ? ['approved', 'rejected', 'superseded'] : ['pending']);
-        // Staff can track their proposals in Corrections, but they are not tasks for their approvals inbox.
-        if (! $includeSubmitted) {
-            $query->groupStart()->where('hr_attendance_corrections.staff_submitted_by', null)
-                ->orWhere('hr_attendance_corrections.staff_submitted_by !=', $actor)->groupEnd();
+            ->join('hr_employees m', 'm.id = e.manager_id AND m.tenant_id = e.tenant_id AND m.company_id = e.company_id AND m.active = 1', 'left');
+        // A saved link can outlive the pending queue. Keep all reviewer and branch checks below.
+        if ($requestId !== null) {
+            $query->where('hr_attendance_corrections.id', $requestId);
+        } else {
+            $query->whereIn('hr_attendance_corrections.status', $reviewed ? ['approved', 'rejected', 'superseded'] : ['pending']);
+        }
+        // Previously submitted staff proposals are actionable only within the actor's active HR scope.
+        if (! $includeSubmitted && $selfCorrectionBranches !== null) {
+            $query->groupStart()->groupStart();
+            foreach (['staff_submitted_by', 'offboarding_submitted_by'] as $field) {
+                $query->groupStart()->where("hr_attendance_corrections.$field", null)
+                    ->orWhere("hr_attendance_corrections.$field !=", $actor)->groupEnd();
+            }
+            $query->groupEnd();
+            if ($selfCorrectionBranches !== []) {
+                $query->orGroupStart()->whereIn('hr_attendance_corrections.branch_id', $selfCorrectionBranches)
+                    ->whereIn('e.branch_id', $selfCorrectionBranches)->groupEnd();
+            }
+            $query->groupEnd();
         }
         $query->groupStart()->where('e.user_id !=', $actor);
         if ($selfCorrectionBranches !== []) {

@@ -27,7 +27,7 @@ final class PayrollDayAutomation
         foreach ((new AttendanceRegister($this->db))->rows($scope, $branches, $period, $now, $employee) as $row) {
             $id = $row['employeeId'];
             $day = (int) substr($row['date'], 8);
-            $verified = ($evidence['branches'][$row['branchId']]['status'] ?? '') === 'Review verified';
+            $verified = PayrollAttendanceEvidence::verified($evidence['branches'][$row['branchId']]['status'] ?? null);
             $records[$id][$day] = isset($records[$id][$day])
                 ? ['issue' => 'Multiple branches on the same day']
                 : self::classify($row, $verified, $evidence['leavePay'] ?? 'review');

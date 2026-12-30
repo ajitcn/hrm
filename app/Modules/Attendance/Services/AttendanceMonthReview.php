@@ -14,6 +14,23 @@ use DomainException;
 
 final class AttendanceMonthReview
 {
+    public const READY = 'Ready for payroll';
+    public const OPEN = 'Month open';
+    public const ISSUES = 'Unresolved exceptions';
+    public const REOPENED = 'Reopened';
+
+    /** Use the full branch report, including pending leave, without manufacturing a human review. */
+    public static function payrollState(
+        array $report, ?array $latest, DateTimeImmutable $start, DateTimeImmutable $now
+    ): string {
+        return match (true) {
+            $now < $start->modify('+1 month') => self::OPEN,
+            $report['totals']['issues'] > 0 => self::ISSUES,
+            ($latest['state'] ?? null) === 'reopened' => self::REOPENED,
+            default => self::READY,
+        };
+    }
+
     public function __construct(private BaseConnection $db)
     {
     }

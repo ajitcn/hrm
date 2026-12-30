@@ -207,7 +207,7 @@ export function initializeSmtpProvider(provider, signal) {
         const originalPlaceholder = password.placeholder;
         const updateServer = () => {
             password.value = '';
-            password.required = !originalHost || host.value !== originalHost;
+            password.required = !originalHost || host.value.trim().toLowerCase() !== originalHost;
             password.placeholder = password.required ? '' : originalPlaceholder;
             hint.textContent = provider.selectedOptions[0].dataset.hint || initialHint;
         };
@@ -217,8 +217,11 @@ export function initializeSmtpProvider(provider, signal) {
             port.value = preset.port || '587';
             updateServer();
         }, { signal });
-        host.addEventListener('change', () => {
-            provider.value = host.selectedOptions[0].dataset.provider || 'custom';
+        host.addEventListener('input', () => {
+            const server = host.value.trim().toLowerCase();
+            const match = Array.from(host.list.options).find(option => option.value === server);
+            provider.value = match?.dataset.provider || 'custom';
+            if (provider.value !== 'custom') port.value = provider.selectedOptions[0].dataset.port;
             updateServer();
         }, { signal });
     }

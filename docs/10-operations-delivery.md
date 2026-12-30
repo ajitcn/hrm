@@ -71,7 +71,9 @@ Migration **2026-12-15-000021** stores the approved policy and calculation evide
 
 ## Outgoing email
 
-The provider dropdown fills Gmail or Outlook (Microsoft 365) with port 587 and STARTTLS, and Zoho with port 465 and implicit TLS. Custom SMTP starts with port 587 and requires an approved server. Saved port overrides are retained on opening the form. Personal Outlook.com requires OAuth, which this password-based SMTP client does not support.
+The provider dropdown fills Gmail or Outlook (Microsoft 365) with port 587 and STARTTLS, and Zoho or Hostinger Email with port 465 and implicit TLS. Custom SMTP starts with port 587 and requires an approved server. Saved port overrides are retained on opening the form. Personal Outlook.com requires OAuth, which this password-based SMTP client does not support.
+
+Type an approved hostname in **SMTP server** or select a suggestion. For Hostinger Email, select **Hostinger Email** or type `smtp.hostinger.com`. Use your full mailbox address as the SMTP username and enter the mailbox password. Changing the server requires a fresh password.
 
 1. Apply `php spark migrate --all` for migration `2026-12-28-000002`. Use the existing application encryption key (at least 32 bytes). Keep it backed up separately and do not replace it during setup. Set `app.baseURL` to the public HTTPS address before inviting external users. A localhost link only works on the host machine.
 2. Open **Super Admin → Delivery settings → Configure SMTP**. This sender is shared across organizations. For a custom server the deployment operator can add trusted DNS names with `notifications.smtpAllowedHosts = 'smtp.example.org,relay.example.org'` in the private environment.

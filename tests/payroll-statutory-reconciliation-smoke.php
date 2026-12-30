@@ -85,6 +85,8 @@ check($statutoryReconciliation->actions($entry, $reviewer, ['payroll_statutory_r
 $preApproval = $statutoryAmountController->index($company, $statDraftId, $statCalcId)->getBody();
 check(str_contains($preApproval, 'Awaiting review') && ! str_contains($preApproval, 'INR 26803.69'),
     'Unapproved statutory amounts do not affect the draft balance');
+check(str_contains(html_entity_decode($preApproval), '/statutory?status=pending')
+    && ! str_contains($preApproval, '>Final payroll</a>'), 'Pending amounts link to their review queue before final payroll');
 
 $switchCaseActor($reconReviewer);
 $initWork($statutoryAmountController);
@@ -96,6 +98,9 @@ $statDecisionAjax = $formFilter->after($request, $statutoryAmountController->cha
 $request->removeHeader('X-HRM-Form');
 $statDecide($statEntryId, 'approved');
 $approvedStatMarkup = $statutoryAmountController->index($company, $statDraftId, $statCalcId)->getBody();
+check(str_contains($approvedStatMarkup, '>Final payroll</a>')
+    && ! str_contains($approvedStatMarkup, 'Outstanding statutory checks for all employees'),
+    'Final payroll becomes available when all statutory amounts are approved');
 $approvedStat = $statutoryAmountModel->latest($attendanceScope, $statCalcId, $subject);
 check(json_decode($statDecisionAjax->getBody(), true)['location'] === site_url("$statPath/$subject")
     && $statutoryTerms->totals($approvedStat, 2705107) === ['employee' => 24738, 'employer' => 22133, 'balance' => 2680369]

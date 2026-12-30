@@ -2,7 +2,19 @@
 
 The [operations and payroll delivery guide](10-operations-delivery.md#verification) lists the new development fixtures and the MySQL, browser, and release checks still required.
 
+## Organization overview
+
+Use more than three matching employees. Check that **Employee attendance** scrolls to the last match with the keyboard and on touch screens without a Next button. **All** clears the status while retaining branch and employee search. Old page bookmarks should show every match.
+
+Check the overview with company-wide and branch-only access at desktop and phone widths. Confirm that the scope under each count matches its source. Open **View employees** on a branch and verify that the selected chart period stays in the URL. Select **Awaiting Tap In** or **Correction pending** to narrow the cards. Select the same count again to clear the status while keeping the search. Totals cover the selected branches before employee filtering, and statuses may overlap.
+
+Compare the shift, punches and net time with the attendance register. Check a completed day with breaks, an open session shown as **In progress**, and a day with no punches. Confirm that live counts remain distinct from dated follow-up snapshots.
+
 ## Account security
+
+Run `php tests/admin-smoke.php --monthly-login` to check the India month boundary, opt-in, email verification, GET-only restoration, token rotation and sign-out. The test simulates two tabs presenting the same original cookie. Only the first request can restore access. The second must leave the replacement cookie untouched.
+
+For a browser check, sign in with **Remember me on this device**, remove only the session cookie and open two protected pages together. After both responses arrive, remove the session cookie again and reload. The renewed cookie should still restore access until the original cutoff. Sign out and confirm that reloading requires sign-in.
 
 Use the account menu → Change password in any signed-in workspace. Deployment requires one new sign-in for sessions created before credential binding. No schema change is required.
 
@@ -78,7 +90,7 @@ Use the **Verification status** filter on Employee attendance verification to fi
 
 Switch verification status using the shortcuts above the directory. The counts reflect the selected month, branch, and employee search, including other statuses when the current view is empty. An employee can count in both Days to verify and Open attendance sessions.
 
-Check the Correction inbox in List and Cards. Search by employee name in both tabs, compare the recorded and proposed intervals in the review dialog, and confirm reviewed decisions show their reasons without approval controls. Submit self-service corrections as an HR employee. Verify the requests are visible in Approvals and that approving and rejecting requires a reason and records a self-review audit event. Check that company-wide HR can review their own corrections in their organization and that branch HR must cover both the recorded and current branch. Test a mismatched HR branch combined with a branch manager grant, and verify legacy Offboarding submitters still need a separate reviewer. In Month-end, verify the blocked and stale states, the period-preserving links to Employee verification and Calendar, and the Exceptions, Employee totals, and Review history views.
+Check the Correction inbox in List and Cards. Search by employee name in both tabs, compare the recorded and proposed intervals in the review dialog, and confirm reviewed decisions show their reasons without approval controls. Submit self-service corrections as an HR employee. Verify the requests are visible in Approvals and that approving and rejecting requires a reason and records a self-review audit event. Check that company-wide HR can review their own corrections in their organization and that branch HR must cover both the recorded and current branch. Verify that branch HR can approve or reject a legacy Offboarding checkout they submitted for another employee. Confirm a single audit event and that a mismatched HR branch combined with a branch manager grant cannot authorize that decision. In Month-end, verify the blocked and stale states, the period-preserving links to Employee verification and Calendar, and the Exceptions, Employee totals, and Review history views.
 
 Run `php spark migrate --all` and open **People → Attendance & leave → Attendance month-end**. Review the Exceptions and Employee totals for a finished branch month. Verify a session with a missing checkout and open break, approved corrections, a leave request spanning two months, branch and tenant isolation, and self-review denial. Confirm an authorized reviewer can record a cleared month through the shared AJAX form, a retry cannot create a second revision, and source changes require a recheck. Reopening needs a new reason and leaves the earlier revision in Review history. Retain the review table when rolling back application code.
 
@@ -380,3 +392,6 @@ Complete privacy and country payroll review, isolation/security tests, responsiv
 Password sign-in, fallback from an inaccessible saved page, and direct access to an authorized dashboard were verified in Edge on local MySQL with a synthetic user. The production-mode email challenge was verified over HTTP with a disposable database and local SMTP capture, including rejection of incorrect, expired, and reused codes. Verify real SMTP delivery and sign-in through HTTPS in staging before release.
 
 A synthetic MariaDB dump was restored to an empty schema. The restored migration ledger, separate reviewer and approval, both salary versions, and audit history matched the source. Rehearse the deployed backup process in staging with encrypted document storage, key recovery, and the agreed recovery objectives.
+### Payroll draft removal
+
+Apply AddPayrollDraftRemoval before enabling removal. Use synthetic data and verify that a company-wide payroll attendance reviewer can remove an unlocked draft from its detail or worksheet menu. Require a reason, reject changed worksheet versions and deny other organizations and payroll readers. Replay the AJAX request and check for one audit event. Verify the old link is unavailable, a fresh capture gets a higher revision and no salary or attendance sources change. Test a previously locked worksheet after reopening and a month with a pending or published payslip. Both must remain protected. Keep removal metadata in place during upgrades. Older code that ignores it must not serve payroll.

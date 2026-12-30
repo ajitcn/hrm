@@ -1,4 +1,6 @@
-<?php if (isset($workflow['stageData']['draft'])): ?>
+<?php if (isset($workflow['stageData']['workbook'])): ?>
+    <?php ob_start(); ?>
+<?php elseif (isset($workflow['stageData']['draft'])): ?>
     <details class="draft-guide">
         <summary>Payroll steps · <?= esc($workflow['status']) ?></summary>
 <?php endif ?>
@@ -63,7 +65,9 @@
         <?php endif ?>
     </footer>
 </section>
-<?php if (isset($workflow['stageData']['draft'])): ?>
+<?php if (isset($workflow['stageData']['workbook'])): ?>
+    <?php $workflow['stageData']['worksheetGuide'] = ob_get_clean(); ?>
+<?php elseif (isset($workflow['stageData']['draft'])): ?>
     </details>
 <?php endif ?>
 <?= view($workflow['stageView'], $workflow['stageData'] + ['base' => $base, 'action' => $action, 'periodInGuide' => true], ['saveData' => false]) ?>

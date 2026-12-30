@@ -73,6 +73,7 @@ $focusedCorrection = html_entity_decode($approvalCorrection->index($company)->ge
 $correctionEditor = 'review-correction-' . $correctionIdForInbox;
 check(str_contains($focusedCorrection, 'id="' . $correctionEditor . '" data-record-editor')
     && str_contains($focusedCorrection, 'href="#' . $correctionEditor . '" data-editor-trigger')
+    && str_contains($focusedCorrection, 'name="focused" value="1"')
     && str_contains($focusedCorrection, 'name="request_id" value="' . $correctionIdForInbox . '"'),
     'A correction deep link targets its existing shared AJAX form independently of queue pagination');
 $request->setGlobal('get', ['request' => (string) $leaveId]);
@@ -215,6 +216,14 @@ foreach ($selfCorrectionIds as $decision => $id) {
     $request->setGlobal('post', []);
     check(! str_contains(html_entity_decode($approvalPage->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $reviewLink),
         'Decided corrections disappear from the HR inbox');
+    $request->setGlobal('get', ['request' => (string) $id]);
+    $resolvedLink = html_entity_decode($approvalCorrection->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    check(str_contains($resolvedLink, 'aria-current="page">Reviewed</a>')
+        && str_contains($resolvedLink, 'id="review-correction-' . $id . '"')
+        && str_contains($resolvedLink, '>' . ucfirst($decision) . '</span>')
+        && str_contains($resolvedLink, 'Synthetic HR decision')
+        && ! str_contains($resolvedLink, 'name="decision"'),
+        'An original pending link opens the saved HR decision without another approval form');
     $request->setGlobal('get', []);
     $auditEvent = $db->table('hr_admin_audit')->where($attendanceScope + [
         'action' => "attendance_correction.$decision", 'subject_id' => $id,

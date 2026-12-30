@@ -40,12 +40,21 @@ final class CorrectionReviewController extends OrganizationController
         foreach (array_slice($queue, 0, 50) as $row) {
             $employee = ['user_id' => $row['user_id'], 'branch_id' => $row['current_branch'], 'active' => $row['employee_active']];
             $manager = $row['manager_user_id'] === null ? null : (int) $row['manager_user_id'];
-            if ($review->canReviewCorrection($employee, $row, $manager)
-                || ((int) ($row['staff_submitted_by'] ?? 0) === $actor && $review->canReview($employee, (int) $row['branch_id'], $manager))) {
+            $canReview = $review->canReviewCorrection($employee, $row, $manager);
+            $submitter = (int) ($row['offboarding_submitted_by'] ?? $row['staff_submitted_by'] ?? 0);
+            if ($canReview || ($submitter === $actor && $review->canReview($employee, (int) $row['branch_id'], $manager))) {
+                $row['canDecide'] = $canReview;
                 $requests[] = $presenter->request($row);
             }
         }
 
+        if ($requestId !== null) {
+            if ($requests === []) {
+                return $this->response->setStatusCode(404)->setHeader('Cache-Control', 'no-store')
+                    ->setBody('Attendance correction unavailable.');
+            }
+            $reviewed = $requests[0]['status'] !== 'pending';
+        }
         $filters = array_filter(['q' => $search, 'request_type' => $requestType], static fn (string $value): bool => $value !== '');
         $pendingUrl = site_url($path) . ($filters === [] ? '' : '?' . http_build_query($filters));
         $reviewedUrl = site_url($path) . '?' . http_build_query(['view' => 'reviewed'] + $filters);
@@ -75,16 +84,19 @@ final class CorrectionReviewController extends OrganizationController
         $redirect = redirect()->to(site_url("organization/$companyId/attendance/corrections") . '?' . http_build_query(
             ['page' => $page] + $filters,
         ));
+        $requestId = $this->number('request_id') ?? 0;
         if ($this->input('from_inbox') === '1') {
             $inbox = array_filter([
                 'page' => $page, 'q' => $search, 'type' => $this->input('type') === 'correction' ? 'correction' : '',
                 'from' => $this->input('from'), 'to' => $this->input('to'),
             ], static fn ($value) => $value !== '');
             $redirect = redirect()->to(site_url("organization/$companyId/approvals") . '?' . http_build_query($inbox));
+        } elseif ($this->input('focused') === '1' && $requestId > 0) {
+            $redirect = redirect()->to(site_url("organization/$companyId/attendance/corrections") . "?request=$requestId");
         }
         try {
             (new AttendanceCorrections(db_connect()))->decide(
-                $company, $scope, $branches, (int) auth()->id(), $this->number('request_id') ?? 0,
+                $company, $scope, $branches, (int) auth()->id(), $requestId,
                 $this->input('decision'), $this->input('reason'),
             );
             return $redirect->with('admin_notice', 'Attendance correction reviewed.');

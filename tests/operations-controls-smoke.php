@@ -76,7 +76,8 @@ check($holidayFacts['holiday'] === 'Synthetic floating holiday'
 $floatingYear = (int) substr($operationsLater, 0, 4);
 $nextFloatingYear = $floatingYear + 1;
 (new App\Modules\Leave\Models\FloatingHolidayModel($db))->add($attendanceScope + [
-    'branch_key' => $workBranch, 'work_date' => ($floatingYear - 1) . '-12-31', 'name' => 'Synthetic older holiday',
+    // The later fixture can already be in January while 31 December is still selectable.
+    'branch_key' => $workBranch, 'work_date' => ($floatingYear - 1) . '-01-01', 'name' => 'Synthetic older holiday',
     'active_slot' => 1, 'created_at' => App\Modules\Organizations\Services\Administration::now(),
 ]);
 $floatingPage = new App\Modules\Leave\Controllers\FloatingHolidaysController();

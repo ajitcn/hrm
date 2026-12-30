@@ -11,7 +11,9 @@
         <p class="muted"><?= esc(workspace_text('Use your New Roots work account.')) ?></p>
     </header>
     <?php if (session()->getFlashdata('invite_accepted')): ?><p class="feedback" role="status"><?= esc(workspace_text('Invitation accepted. Sign in with your work email and new password.')) ?></p><?php endif ?>
-    <?php if (session()->getFlashdata('credentials_expired')): ?>
+    <?php if (session()->getFlashdata('monthly_login_expired')): ?>
+        <p class="feedback" role="status">Please sign in again for the new month.</p>
+    <?php elseif (session()->getFlashdata('credentials_expired')): ?>
         <p class="feedback" role="status">Your session has expired. Please sign in again.</p>
     <?php elseif (session()->getFlashdata('login_throttled')): ?>
         <p class="feedback error" role="alert">Too many sign-in attempts. Try again in a minute.</p>
@@ -30,6 +32,12 @@
                 <button type="button" class="quiet login-password-toggle" data-password-toggle aria-controls="work-password" hidden>Show password</button>
             </div>
         </div>
+        <label class="login-remember">
+            <input type="checkbox" name="remember_month" value="1" aria-describedby="monthly-sign-in">
+            <span>Remember me on this device
+                <small class="muted" id="monthly-sign-in">Sign in again on the 1st of every month (India time).</small>
+            </span>
+        </label>
         <button type="submit" class="login-submit">
             <?= esc(workspace_text('Sign in')) ?>
         </button>

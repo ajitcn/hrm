@@ -1,5 +1,29 @@
 # Running Application Tests
 
+## New Roots HRM checks
+
+Run these from the repository root with the Composer dependencies installed.
+
+```sh
+php tests/route-audit.php
+php tests/admin-smoke.php
+php tests/admin-smoke.php --monthly-login
+php tests/planner-availability.php
+node tests/employee-form.mjs
+node tests/employee-location-address-smoke.mjs
+node tests/payroll-editor.mjs
+node tests/smtp-presets.mjs
+node tests/statutory-presets.mjs
+```
+
+Use `--monthly-login` for just the monthly sign-in checks. The full suite includes these checks too.
+
+The admin smoke suite uses synthetic records in an in-memory SQLite database by default. It loads the attendance, approvals and payroll fixtures in order. Run the suite to exercise the included files such as `payroll-automatic-days.php`, which depend on earlier fixtures. Never point smoke tests at a live HR database.
+
+For a responsive check, open Attendance Corrections, Daily Status, Attendance Register, Employee Verification and Statutory Reconciliation with the sidebar expanded at 1024 pixels. Verify that List shows labelled values without horizontal scrolling, Cards hides List, and filters and review dialogs still open. Repeat at phone and desktop widths.
+
+## Framework unit tests
+
 This is the quick-start to CodeIgniter testing. Its intent is to describe what
 it takes to set up your application and get it ready to run unit tests.
 It is not intended to be a full description of the test features that you can

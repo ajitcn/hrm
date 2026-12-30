@@ -8,6 +8,7 @@ use App\Modules\Payroll\Models\EmployeeAdvanceModel;
 use App\Modules\Payroll\Models\PayrollDeductionPlanInputModel;
 use App\Modules\Payroll\Models\PayrollInputEventModel;
 use App\Modules\Payroll\Models\PayrollInputModel;
+use App\Modules\Payroll\Models\PayrollFinalRunModel;
 use App\Modules\Payroll\Services\AdvanceRecoveries;
 use App\Modules\Payroll\Services\PayrollInputPresenter;
 use App\Modules\Payroll\Services\PayrollInputs;
@@ -53,7 +54,10 @@ final class PayrollInputController extends PayrollOrganizationController
             return $this->denied();
         }
         $model = new PayrollInputModel($db);
-        $options = $model->employeeOptions($scope, (int) auth()->id());
+        $locked = (new PayrollFinalRunModel($db))->locked($scope, $month->format('Y-m-d'));
+        // Advance links may still schedule recovery in a later open month.
+        $options = $locked && $this->request->getGet('advance_id') === null
+            ? [] : $model->employeeOptions($scope, (int) auth()->id());
         $canCreate = $options !== [] && in_array($org['currency'], ['INR', 'BDT'], true);
         $recovery = null;
         if ($this->request->getGet('advance_id') !== null) {
@@ -72,7 +76,8 @@ final class PayrollInputController extends PayrollOrganizationController
         }
         $queue = $presenter->queue(
             $model->queue($scope, $month->format('Y-m-d'), $filters), $branches, $filters,
-            $month, $default, $options, $org['currency'], $canCreate, $recovery,
+            $month, $default, $options, $org['currency'], $canCreate, $recovery, $locked,
+            RecordQuery::positiveId($this->request->getGet('employee_id')),
         );
         $queue['canApproveNow'] = PayrollSubmission::allowed($scope, (int) auth()->id(), $permissions, 'payroll_input_review');
         $primary = $canCreate ? [
@@ -118,13 +123,14 @@ final class PayrollInputController extends PayrollOrganizationController
                 $entry['form']['fixedTerms'] = true;
             }
         }
+        $entry['facts'] = ['Employee' => $entry['employee']] + array_diff_key($entry['fields'], ['Amount' => true, 'Reason' => true]);
         $back = ['label' => 'Back to inputs', 'href' => $entry['back'], 'icon' => 'list', 'quiet' => true];
         $secondary = $entry['primary'] === null ? $entry['secondary'] : [$back, ...$entry['secondary']];
         if (isset($entry['planSource'])) {
             $secondary[] = ['label' => 'Employee deduction history', 'href' => $entry['planSource'], 'icon' => 'file'];
         }
         return $this->page(compact('org', 'permissions', 'entry') + [
-            'section' => 'payroll-inputs', 'pageTitle' => $entry['title'], 'pageDescription' => $entry['employee'],
+            'section' => 'payroll-inputs', 'pageTitle' => $entry['category'], 'pageDescription' => 'One-time payroll input · ' . $entry['reference'],
             'payrollMenuMonth' => substr($record['month_start'], 0, 7),
             'featureView' => 'App\Modules\Payroll\Views\payroll_input_detail', 'primaryRecordAction' => $entry['primary'] ?? $back,
             'secondaryRecordActions' => $secondary,

@@ -47,6 +47,10 @@ abstract class PayrollOrganizationController extends OrganizationController
                     $branch = $data['preparation']['period']['branch'] ?? $data['processBranch'] ?? null;
                     $service = new PayrollWorkflow(db_connect());
                     $progress = $data['payrollProgress'] ?? $service->progress($org, $permissions, $data['payrollMenuMonth']);
+                    if ($stage === 'statutory' && ($data['workspace']['readyForFinal'] ?? null) === false) {
+                        // Keep an existing final run accessible, but do not offer a new submission yet.
+                        $progress['canFinalize'] = false;
+                    }
                     $workflow = $service->guide($org, $progress, $data['payrollMenuMonth'], $stage, $branch ?: null);
                     $data['workflow'] = $workflow + ['stageView' => $data['featureView'], 'stageData' => $data];
                     $data['featureView'] = 'App\Modules\Payroll\Views\process_payroll';

@@ -1,6 +1,6 @@
 <?php ob_start(); ?>
     <?php if ($focused): ?>
-        <a class="button quiet" href="<?= esc($pendingUrl, 'attr') ?>">Back to queue</a>
+        <a class="button quiet" href="<?= esc($reviewed ? $reviewedUrl : $pendingUrl, 'attr') ?>"><?= $reviewed ? 'All reviewed corrections' : 'Back to queue' ?></a>
     <?php else: ?>
         <details class="filter-panel">
             <?= view('components/filter_summary', ['activeFilterCount' => $activeFilterCount], ['saveData' => false]) ?>
@@ -40,5 +40,5 @@
 </div>
 
 <?= view('App\Modules\Attendance\Views\correction_editors', compact('editors', 'reviewed', 'path', 'page', 'search', 'requestType') + [
-    'returnFields' => [],
+    'returnFields' => $focused ? ['focused' => '1'] : [],
 ], ['saveData' => false]) ?>

@@ -75,6 +75,15 @@ if ($mysql) {
 }
 config('Encryption')->key = random_bytes(32);
 $users = auth()->getProvider();
+if (in_array('--monthly-login', $argv, true)) {
+    service('session');
+    session_start();
+    $request = Config\Services::incomingrequest(null, false);
+    Config\Services::injectMock('request', $request);
+    $formFilter = new App\Filters\AjaxFormResponse();
+    require __DIR__ . '/monthly-login-smoke.php';
+    exit(0);
+}
 check($users->save(new CodeIgniter\Shield\Entities\User([
     'email' => 'admin@example.test',
     'password' => bin2hex(random_bytes(16)),
@@ -3248,20 +3257,35 @@ check(str_contains($pendingExit, 'confirm the previously submitted end time')
     && str_contains($pendingExit, $exitReason)
     && ! str_contains($pendingExit, 'id="finish-exit"'),
     'Offboarding Tap Out prefills the legacy request and still blocks exit until checkout is recorded');
-try {
-    $exitCorrections->decide($exitOrg, $attendanceScope, null, $checkoutHrId, $exitCorrectionId, 'approved', 'Synthetic self-approval');
-    throw new RuntimeException('An offboarding checkout submitter approved their own request.');
-} catch (DomainException $error) {
-    check(str_contains($error->getMessage(), 'Another authorized reviewer'), 'Legacy correction review still prohibits self-approval');
-}
 $exitCorrectionQueue = new App\Modules\Attendance\Controllers\CorrectionReviewController();
 $exitCorrectionQueue->initController($request, service('response', null, false), service('logger'));
 $request->setGlobal('get', ['request' => (string) $exitCorrectionId]);
 $ownCheckoutReview = $exitCorrectionQueue->index($company)->getBody();
 check(str_contains($ownCheckoutReview, 'Offboarding checkout')
-    && str_contains($ownCheckoutReview, 'Another authorized reviewer must decide this correction.')
-    && ! str_contains($ownCheckoutReview, 'name="decision" value="approved"'),
-    'The correction inbox identifies the request and hides the decision form from its submitter');
+    && ! str_contains($ownCheckoutReview, 'Another authorized reviewer must decide this correction.')
+    && str_contains($ownCheckoutReview, 'name="decision" value="approved"'),
+    'Branch HR can finish a previously submitted Offboarding checkout directly');
+// Roll back each decision so the direct Offboarding checkout below can exercise the same legacy request.
+foreach (['approved', 'rejected'] as $exitDecision) {
+    $db->transBegin();
+    try {
+        $request->setGlobal('post', [
+            'focused' => '1', 'request_id' => (string) $exitCorrectionId,
+            'decision' => $exitDecision, 'reason' => 'Synthetic HR checkout decision',
+        ]);
+        $result = $exitCorrectionQueue->decide($company);
+        $savedCheckout = $exitCorrectionModel->findRequest($attendanceScope, $exitCorrectionId);
+        $checkoutEvent = $db->table('hr_admin_audit')->where($attendanceScope + [
+            'action' => 'attendance_correction.' . $exitDecision, 'actor_id' => $checkoutHrId, 'subject_id' => $exitCorrectionId,
+        ])->get()->getRowArray();
+        check(str_contains($result->getHeaderLine('Location'), "corrections?request=$exitCorrectionId")
+            && $savedCheckout['status'] === $exitDecision && $savedCheckout['pending_slot'] === null
+            && json_decode($checkoutEvent['after_json'], true)['hr_staff_decision'] === true,
+            'The submitting HR account can resolve a legacy checkout with one audited decision');
+    } finally {
+        $db->transRollback();
+    }
+}
 $request->setGlobal('get', []);
 $request->setGlobal('post', [
     'session_id' => (string) $exitSessionId, 'actual_end' => $exitEnd, 'pending_id' => (string) $exitCorrectionId,
@@ -5094,7 +5118,7 @@ $switchCaseActor($firstReviewer);
 $initCaseController($reviewCases);
 $sharedQueue = html_entity_decode($reviewCases->index($company)->getBody());
 check(str_contains($sharedQueue, 'aria-current="page">Shared queue</a>')
-    && ! str_contains($sharedQueue, '>Assigned to me</a>') && ! str_contains($sharedQueue, '>Legacy case routing</a>'),
+    && ! str_contains($sharedQueue, '>Assigned to me</a>') && ! str_contains($sharedQueue, '>Case assignment</a>'),
     'Branch reviewers default to shared cases without empty legacy tabs');
 $request->setGlobal('get', ['view' => 'assigned']);
 check(str_contains($reviewCases->index($company)->getBody(), 'Shared confidential cases'),
@@ -5164,9 +5188,9 @@ check(str_contains($routingMarkup, 'Assign reviewer') && str_contains($routingMa
 $initCaseController($reviewCases);
 $request->setGlobal('get', ['view' => 'routing']);
 $routingQueueMarkup = $reviewCases->index($company)->getBody();
-check(str_contains($routingQueueMarkup, '>Legacy case routing</a>') && ! str_contains($routingQueueMarkup, '>Assigned to me</a>'),
+check(str_contains($routingQueueMarkup, '>Case assignment</a>') && ! str_contains($routingQueueMarkup, '>Assigned to me</a>'),
     'An older routable case enables routing without enabling personal assignments');
-check(str_contains(html_entity_decode($routingQueueMarkup), 'Routing details for Case #' . $caseId)
+check(str_contains(html_entity_decode($routingQueueMarkup), 'Assignment details for Case #' . $caseId)
     && ! str_contains($routingQueueMarkup, $caseInput['subject']), 'Routing queue lists only case references and routing metadata');
 $request->setGlobal('get', ['view' => 'routing', 'q' => 'Case #' . $caseId, 'status' => 'Submitted']);
 $routingFiltered = html_entity_decode($reviewCases->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');

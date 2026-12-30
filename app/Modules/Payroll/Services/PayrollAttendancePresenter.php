@@ -208,19 +208,19 @@ final class PayrollAttendancePresenter
             $state = $line === null ? null : ($line['state'] ?? 'approved');
             $totals = $line === null ? ['', '', '', ''] : array_values($this->totals($line));
             $rows[] = [
-                'name' => $person['name'] . ($person['number'] ? ' · ' . $person['number'] : ''),
+                'name' => $person['name'],
+                'subtitle' => ($person['number'] ? $person['number'] . ' · ' : '') . $person['branch'],
                 'cells' => $exceptions ? [
-                    ['badge' => $person['branch'], 'tone' => 'info'], implode(' · ', $person['checks']), $this->statusCell($state),
+                    implode(' · ', $person['checks']), $this->statusCell($state),
                 ] : [
-                    ['badge' => $person['branch'], 'tone' => 'info'], $this->statusCell($state),
-                    ...$totals, $person['checks'],
+                    $this->statusCell($state), ...$totals, $person['checks'],
                 ],
                 'actions' => $opened ? [$this->link($exceptions ? 'Review' : 'Open line', $this->url($this->path . '/people/' . rawurlencode($key), $version === null ? [] : ['version' => $version]))] : [],
             ];
         }
         return [
             'key' => 'payroll-attendance-lines', 'heading' => 'Employee reconciliation', 'nameColumn' => 'Employee',
-            'columns' => $exceptions ? ['Branch', 'Needs attention', 'Status'] : ['Branch', 'Review', 'Eligible days', 'Unpaid leave', 'Unpaid absence', 'Payable days', 'Input checks'],
+            'columns' => $exceptions ? ['Needs attention', 'Status'] : ['Review', 'Eligible days', 'Unpaid leave', 'Unpaid absence', 'Payable days', 'Input checks'],
             'rows' => $rows, 'readOnly' => ! $opened, 'empty' => 'No employees match this filter.',
         ];
     }
@@ -235,7 +235,9 @@ final class PayrollAttendancePresenter
             $url = $this->url("organization/{$this->companyId}/attendance/month-end", ['branch' => $branch['id'], 'month' => $month]);
             $rows[] = [
                 'name' => $branch['name'], 'cells' => [
-                    ['badge' => $branch['status'], 'active' => $branch['status'] === 'Review verified'],
+                    ['badge' => PayrollAttendanceEvidence::label($branch['status']),
+                        'tone' => PayrollAttendanceEvidence::verified($branch['status']) ? 'success'
+                            : ($branch['status'] === 'No recorded activity' ? 'info' : 'warning')],
                     (string) ($branch['receiptRevision'] ?? ''),
                 ], 'actions' => [$this->link('Open branch review', $url)],
             ];

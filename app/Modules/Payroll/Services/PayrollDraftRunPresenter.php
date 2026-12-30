@@ -12,7 +12,7 @@ final class PayrollDraftRunPresenter
     private const FILTERS = [
         'employees' => ['checks' => 'Needs attention', 'clear' => 'No input checks', 'missing' => 'Missing salary', 'setup' => 'Account setup pending'],
         'one-time' => PayrollInputs::STATES,
-        'attendance' => ['reviewed' => 'Review recorded', 'reopened' => 'Reopened', 'waiting' => 'Awaiting review'],
+        'attendance' => ['reviewed' => 'Review recorded', 'reopened' => 'Reopened', 'waiting' => 'Automatic check'],
     ];
 
     public function __construct(private string $path, private int $companyId)
@@ -231,14 +231,14 @@ final class PayrollDraftRunPresenter
             $state = match ($branch['state']) {
                 'reviewed' => 'Review recorded',
                 'reopened' => 'Reopened',
-                default => 'Awaiting review',
+                default => 'Automatic check',
             };
             $path = "organization/{$this->companyId}/attendance/month-end";
             $url = $this->url($path, ['branch' => $branch['id'], 'month' => substr($snapshot['month'], 0, 7)]);
             $rows[] = [
                 'name' => $branch['name'] . ($branch['archived'] ? ' · Archived' : ''),
                 'cells' => [
-                    ['badge' => $state, 'tone' => $key === 'reviewed' ? 'success' : 'warning'], $branch['revision'] === null ? '' : (string) $branch['revision'],
+                    ['badge' => $state, 'tone' => $key === 'waiting' ? 'info' : ($key === 'reviewed' ? 'success' : 'warning')], $branch['revision'] === null ? '' : (string) $branch['revision'],
                     $branch['recordedAt'] === null ? '' : $this->localTime($branch['recordedAt'], $branch['reviewTimezone']),
                 ],
                 'actions' => [$this->action('Open month-end', $url)],

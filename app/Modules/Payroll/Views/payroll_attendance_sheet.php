@@ -1,17 +1,22 @@
 <?php if (isset($removal)): ?>
     <?= view('App\Modules\Payroll\Views\payroll_remove_draft', compact('removal'), ['saveData' => false]) ?>
 <?php endif ?>
-<?php if (isset($runNavigation)): ?>
-    <?= view('App\Modules\Payroll\Views\payroll_run_navigation', ['runNavigation' => $runNavigation], ['saveData' => false]) ?>
-<?php endif ?>
 <?php if ($workbook === null): ?>
     <p class="card empty-state">Apply the payroll attendance migration to open this workspace.</p>
 <?php else: ?>
     <section class="card payroll-stage-summary pay-days" aria-labelledby="pay-days-heading">
         <header>
-            <h2 id="pay-days-heading">Payable days review</h2>
-            <span><?= esc($workbook['title']) ?></span>
+            <h2 id="pay-days-heading"><?= esc($workbook['title']) ?></h2>
             <span class="badge employee-status-badge" data-status-tone="<?= esc($workbook['tone'], 'attr') ?>"><?= esc($workbook['status']) ?></span>
+            <?php if (isset($worksheetGuide) || isset($runNavigation)): ?>
+                <details class="pay-days-guide">
+                    <summary>Payroll steps &amp; draft links</summary>
+                    <?= $worksheetGuide ?? '' ?>
+                    <?php if (isset($runNavigation)): ?>
+                        <?= view('App\Modules\Payroll\Views\payroll_run_navigation', ['runNavigation' => $runNavigation, 'inline' => true], ['saveData' => false]) ?>
+                    <?php endif ?>
+                </details>
+            <?php endif ?>
         </header>
         <div class="pay-days-counts">
             <a href="<?= esc($workbook['employeesUrl'], 'attr') ?>">
@@ -53,13 +58,12 @@
         <?php if ($workbook['other'] !== null): ?>
             <p><a href="<?= esc($workbook['other'], 'attr') ?>">Open the attendance lock for this month</a></p>
         <?php endif ?>
+        <nav class="pay-days-tabs" aria-label="Payroll attendance reconciliation views">
+            <?php foreach ($workbook['tabs'] as $tab): ?>
+                <a href="<?= esc($tab['url'], 'attr') ?>"<?= $tab['active'] ? ' aria-current="page"' : '' ?>><?= esc($tab['label']) ?></a>
+            <?php endforeach ?>
+        </nav>
     </section>
-
-    <nav class="page-tabs pay-days-tabs" aria-label="Payroll attendance reconciliation views">
-        <?php foreach ($workbook['tabs'] as $tab): ?>
-            <a href="<?= esc($tab['url'], 'attr') ?>"<?= $tab['active'] ? ' aria-current="page"' : '' ?>><?= esc($tab['label']) ?></a>
-        <?php endforeach ?>
-    </nav>
     <?= view('App\Modules\Payroll\Views\record_collection', ['collection' => $workbook['collection'] + [
         'filters' => view('App\Modules\Payroll\Views\payroll_attendance_filters', ['workbook' => $workbook], ['saveData' => false]),
     ]], ['saveData' => false]) ?>

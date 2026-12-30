@@ -1,15 +1,29 @@
+<div class="input-review">
 <section class="card record-panel">
     <?= view('components/record_toolbar', ['toolbar' => [
-        'heading' => 'Input details',
+        'heading' => 'Input details', 'icon' => 'file', 'meta' => 'Revision ' . $entry['revision'],
         'controls' => view('components/record_cell', ['recordCell' => [
-            'badge' => $entry['state'], 'tone' => $entry['approved'] ? 'success' : 'neutral',
+            'badge' => $entry['state'], 'tone' => $entry['tone'],
         ]], ['saveData' => false]),
     ]], ['saveData' => false]) ?>
-    <dl class="attendance-dashboard-facts">
-        <?php foreach ($entry['fields'] as $label => $value): ?>
-            <div><dt><?= esc($label) ?></dt><dd><?= esc($value) ?></dd></div>
-        <?php endforeach ?>
-    </dl>
+    <div class="input-review-body">
+        <div class="input-review-total" data-direction="<?= esc($entry['direction'], 'attr') ?>">
+            <span><?= esc($entry['amountLabel']) ?></span>
+            <strong><?= esc($entry['fields']['Amount']) ?></strong>
+            <p><?= esc($entry['summary']) ?></p>
+        </div>
+        <dl class="input-review-facts">
+            <?php foreach ($entry['facts'] as $label => $value): ?>
+                <div><dt><?= esc($label) ?></dt><dd><?= esc($value) ?></dd></div>
+            <?php endforeach ?>
+        </dl>
+    </div>
+    <div class="input-review-notes">
+        <div><strong>Input reason</strong><p><?= esc($entry['fields']['Reason']) ?></p></div>
+        <?php if ($entry['latestNote']): ?>
+            <div><strong>Latest action note</strong><p><?= esc($entry['latestNote']) ?></p></div>
+        <?php endif ?>
+    </div>
     <?php if ($entry['locked']): ?><p class="muted">This month has a final payroll lock or a filed payslip.</p><?php endif ?>
     <?php if (! $entry['currencyMatches']): ?><p class="muted">The recorded currency differs from the organization’s current payroll currency.</p><?php endif ?>
 </section>
@@ -30,19 +44,33 @@
     </section>
 <?php endif ?>
 <section class="card record-panel">
-    <?= view('components/record_toolbar', ['toolbar' => ['heading' => 'Input history']], ['saveData' => false]) ?>
-    <ul class="history">
+    <?= view('components/record_toolbar', ['toolbar' => [
+        'heading' => 'Input history', 'icon' => 'clock', 'meta' => $entry['historyLabel'],
+    ]], ['saveData' => false]) ?>
+    <?php if (! $entry['history']): ?><p class="muted">No revisions recorded.</p><?php endif ?>
+    <ol class="input-review-log">
         <?php foreach ($entry['history'] as $event): ?>
             <li>
-                <strong><?= esc($event['title']) ?></strong>
-                <span><?= esc($event['actor'] . ' · ' . $event['date']) ?></span>
-                <span><?= esc($event['type'] . ' · ' . $event['month'] . ' · ' . $event['amount']) ?></span>
-                <span><?= esc($event['reason']) ?></span>
-                <?php if ($event['note'] !== null): ?><span><?= esc($event['note']) ?></span><?php endif ?>
+                <details>
+                    <summary>
+                        <?= view('components/record_cell', ['recordCell' => [
+                            'badge' => $event['title'], 'tone' => $event['tone'],
+                        ]], ['saveData' => false]) ?>
+                        <span><?= esc($event['actor']) ?> · <?= esc($event['date']) ?></span>
+                        <strong><?= esc($event['amount']) ?></strong>
+                    </summary>
+                    <div class="input-review-notes">
+                        <div><strong><?= esc($event['type']) ?> · <?= esc($event['month']) ?></strong><p><?= esc($event['reason']) ?></p></div>
+                        <?php if ($event['note'] !== null): ?>
+                            <div><strong>Action note</strong><p><?= esc($event['note']) ?></p></div>
+                        <?php endif ?>
+                    </div>
+                </details>
             </li>
         <?php endforeach ?>
-    </ul>
+    </ol>
 </section>
+</div>
 
 <?php foreach ($entry['actions'] as $action): ?>
     <section class="card org-editor" id="input-<?= esc($action['key'], 'attr') ?>" data-record-editor tabindex="-1">
@@ -52,7 +80,7 @@
             <?php if ($action['key'] === 'edit'): ?>
                 <?= view('App\Modules\Payroll\Views\payroll_input_fields', ['fields' => $entry['form']], ['saveData' => false]) ?>
             <?php else: ?>
-                <p><strong><?= esc($entry['reviewTerms']) ?></strong></p>
+                <p class="training-editor-context"><strong><?= esc($entry['reviewTerms']) ?></strong></p>
                 <?php if (in_array($action['key'], ['approve', 'return'], true)): ?>
                     <p><?= esc($entry['fields']['Reason']) ?></p>
                     <?php if (isset($entry['planSource'])): ?>

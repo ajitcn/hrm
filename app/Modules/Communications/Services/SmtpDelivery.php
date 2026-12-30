@@ -10,6 +10,8 @@ use Throwable;
 class SmtpDelivery
 {
     public const PROVIDERS = [
+        'hostinger' => ['label' => 'Hostinger Email', 'host' => 'smtp.hostinger.com', 'port' => '465',
+            'hint' => 'Use your full Hostinger mailbox address and mailbox password.'],
         'gmail' => ['label' => 'Gmail', 'host' => 'smtp.gmail.com', 'port' => 587,
             'hint' => 'Use your full Gmail address and a Google app password.'],
         'outlook' => ['label' => 'Outlook (Microsoft 365)', 'host' => 'smtp.office365.com', 'port' => 587,

@@ -32,7 +32,7 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
     <meta name="hrm-sign-in-url" content="<?= esc(site_url('login'), 'attr') ?>">
     <link rel="icon" type="image/png" href="<?= esc(base_url('images/logo.png'), 'attr') ?>">
     <?= view('components/theme_script', [], ['saveData' => false]) ?>
-    <link rel="stylesheet" href="<?= esc(base_url('hrm.css') . '?v=290', 'attr') ?>">
+    <link rel="stylesheet" href="<?= esc(base_url('hrm.css') . '?v=293', 'attr') ?>">
     <meta name="hrm-editor-close" content="<?= esc(lang('Workspace.close'), 'attr') ?>">
     <meta name="hrm-form-feedback" content="<?= esc(json_encode(lang('Workspace.formFeedback'), JSON_THROW_ON_ERROR), 'attr') ?>">
     <script type="module" src="<?= esc(base_url('hrm-forms.js') . '?v=100', 'attr') ?>"></script>

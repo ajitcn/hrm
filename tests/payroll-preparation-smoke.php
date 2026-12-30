@@ -182,8 +182,8 @@ check(str_contains($attendanceMarkup, 'Reopened') && str_contains($attendanceMar
 $reviewNow = new DateTimeImmutable('2001-06-01T03:30:00Z');
 $monthReview->save($attendanceScope, $workBranch, $payrollMonth, $adminMonthActor, 'reviewed', 2, $correctedReport['hash'], 'Payroll fixture review', $reviewNow);
 $db->table('hr_attendance_breaks')->where($attendanceScope + ['id' => $breakId])->update(['end_utc' => '2001-05-12T09:20:00Z']);
-check(str_contains($payrollPage->index($company)->getBody(), 'Recheck required'),
-    'Selecting a branch identifies a stale operational review before payroll preparation');
+check(str_contains($payrollPage->index($company)->getBody(), 'Ready for payroll'),
+    'A clean change to recorded attendance does not force a second manual branch review');
 
 $request->setGlobal('get', ['branch' => '2147483647'] + $payrollQuery);
 $initWork($payrollPage);

@@ -29,12 +29,16 @@ final class AttendanceResolutionController extends OrganizationController
         $redirect = redirect()->to($url . '?' . http_build_query(['branch' => $branch] +
             ($month ? ['month' => substr($date, 0, 7)] : ['date' => $date])));
         try {
-            (new AttendanceCorrections(db_connect()))->proposeTimes(
+            $status = (new AttendanceCorrections(db_connect()))->proposeTimes(
                 $org, $scope, (int) auth()->id(), $this->number('employee') ?? 0, $this->number('session') ?? 0,
                 $branch, $date, $this->input('in'), $this->input('out'), $this->input('reason'), $this->input('key'),
                 new DateTimeImmutable(), $this->input('original_out')
             );
-            return $redirect->with('admin_notice', 'Times submitted. Another authorized reviewer must approve the correction before month-end review.');
+            return $redirect->with('admin_notice', match ($status) {
+                'approved' => 'Attendance corrected. The updated times are in effect.',
+                'pending' => 'Times submitted for review.',
+                default => 'This correction was already processed. Check its history.',
+            });
         } catch (DomainException $error) {
             return $redirect->with('admin_error', $error->getMessage());
         } catch (DatabaseException $error) {

@@ -61,7 +61,7 @@
     <?php if ($attendanceToday['collection']['rows'] === []): ?>
         <p class="dashboard-empty">No attendance records match this selection.</p>
     <?php else: ?>
-        <ul class="dashboard-attendance-cards" aria-label="Employee attendance">
+        <ul class="dashboard-attendance-cards" aria-label="Employee attendance" tabindex="0">
             <?php foreach ($attendanceToday['collection']['rows'] as $row): ?>
                 <li class="dashboard-attendance-card">
                     <strong class="dashboard-attendance-name"><?= esc($row['name']) ?></strong>
@@ -70,16 +70,11 @@
                     <dl>
                         <div><dt>Tap In</dt><dd><?= esc($row['tapIn']) ?></dd></div>
                         <div><dt>Tap Out</dt><dd><?= esc($row['tapOut']) ?></dd></div>
+                        <div><dt>Shift</dt><dd><?= esc($row['shift']) ?></dd></div>
+                        <div><dt>Net time</dt><dd><?= esc($row['duration']) ?></dd></div>
                     </dl>
                 </li>
             <?php endforeach ?>
         </ul>
-    <?php endif ?>
-    <?php if ($attendanceToday['previous'] !== null || $attendanceToday['next'] !== null): ?>
-        <nav class="heading-row pager" aria-label="Today’s attendance pages">
-            <?php if ($attendanceToday['previous'] !== null): ?><a class="button quiet" href="<?= esc($attendanceToday['previous'], 'attr') ?>">Previous</a><?php endif ?>
-            <span><?= esc($attendanceToday['range']) ?></span>
-            <?php if ($attendanceToday['next'] !== null): ?><a class="button quiet" href="<?= esc($attendanceToday['next'], 'attr') ?>">Next</a><?php endif ?>
-        </nav>
     <?php endif ?>
 </section>

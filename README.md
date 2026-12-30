@@ -4,6 +4,8 @@ The application includes the Super Admin workspace and employee self-service sig
 
 ## Monthly payroll
 
+**Process Payroll → Attendance** checks each authorized branch against live attendance and pending leave in its local time zone. After the month ends, a clean branch is **Ready for payroll** without manual sign-off or a scheduled job. Resolve exceptions and reload to see the updated status. A deliberately reopened review stays on hold until recorded again. No recorded activity is flagged separately and never establishes unpaid absence. Payable-day checks and final payroll approvals remain in place.
+
 In **Payroll Settings**, select a month to see the organization defaults in effect. Authorized India payroll users can open **Edit PF, ESI & PT defaults** to set coverage for new salary structures, monthly amounts or rates, and employer contributions. If a newer version is scheduled, the editor opens that version. Check the effective month and enter a reason before saving. Use **Salary structures** for employee exceptions and **Statutory policies** for branch PT slabs. Capture a fresh draft to include changes in payroll.
 
 Open **Payroll Dashboard** and choose the payroll month. Start with attendance or resume the saved run using the main action. **Process Payroll** groups the available steps into **Check inputs**, **Calculate pay** and **Review & pay**. Adjustments are optional. Use **Payroll Settings** for salary and tax defaults, working time, payment files and filing tools. Access depends on your organization permissions.
@@ -50,6 +52,8 @@ The optional `hrm:smoke-attendance` command uses a separate disposable SQLite da
 
 Run `php spark migrate --all` before opening **People → Attendance & leave → Attendance month-end**. Select a branch and month to reconcile recorded attendance and outstanding requests. Eligible reviewers can record or reopen a review with a reason. See [month-end review verification](docs/05-delivery-testing.md#dashboard-development-backlog).
 
+For **Missing Tap Out**, use **Resolve Tap Out** in month-end or the attendance session list. Check the local Tap In, enter the actual same-day Tap Out and give a reason. **Correct times** adjusts a completed session. HR covering both the recorded and current employee branch can use **Save correction** to apply the change immediately. Other staff submit for independent approval. **View correction** opens an existing request. HR can decide their earlier staff submissions in Attendance corrections. The original punch is retained. Recheck month-end after correction. Deploy the staff submitter migration before the application update and retain the column for audit history.
+
 Run `php spark migrate --all` before opening **People → Employee records → Performance reviews**. HR can rate employees, override the proposed increment, and approve within their assigned scope. Custom roles need Employee View and Submit ratings to rate, and Payroll Inputs and Decide yearly increments to approve. An eligible rater can explicitly select themselves in **Approval by**. Reviewers can approve, return for changes where available, or reject. Rejection closes the review without changing salary. Salary amounts and percentage overrides require Payroll Inputs access. See [annual performance verification](docs/05-delivery-testing.md#annual-performance-and-increments).
 
 ## Super Admin
@@ -74,6 +78,8 @@ Sign in with that email and password to open the platform dashboard. Create the 
 Share the one-time code and the `/invitation` page address privately. The code expires after 48 hours. Users with existing accounts sign in first and then redeem the code. In **My organizations**, an Organization Admin adds branches and invites HR and branch managers from **Users & access**. For a new employee, save the name, work email and branch under **Employees**, then create the invitation from the saved details. Acceptance links the account and activates the employee record. The workspace also includes departments, designations, the default time zone and custom roles for branch, employee, master and settings permissions. Platform Super Admin appoints Organization Admins separately for each organization. Existing HR and branch manager grants retain their scoped access. Archiving a branch or organization suspends access to the affected workspace and attendance while retaining records.
 
 To email invitations automatically, open **Super Admin → Delivery settings → Configure SMTP** after migrating. Save the sender, send a test to yourself and then enable invitations. [SMTP setup and announcement delivery](docs/10-operations-delivery.md#outgoing-email)
+
+**Remember me on this device** is optional. On a private device, select it to restore access after the browser session expires. Everyone signs in again on the first day of each month at midnight India time. Signing out or changing your password or sign-in email revokes remembered access across devices.
 
 Production login uses Shield's email verification step for all accounts. Verification codes expire after five minutes and can be used once. Configure an HTTPS base URL and working SMTP sender before production sign-in. Local development uses password sign-in. Run `php tests/admin-smoke.php` with SQLite3 enabled to verify the administration workflow in memory. This test is separate from the MySQL development database.
 
@@ -139,7 +145,7 @@ Use **People → Employee records → Training & qualifications** to open the co
 
 The employee’s Training history includes shortcuts for overdue assignments, certificates expiring within 30 days and expired certificates. Completed assignments with a saved PDF offer a direct evidence download.
 
-Employees use **My confidential cases** to submit a concern, add a PDF, and track its status. **People → Confidential cases** opens **Shared queue** by default for HR in scope and users granted **Review confidential cases** through a custom role. **Assigned to me** and **Legacy case routing** appear only when the user has older cases in that queue. Search and status filters do not hide these tabs.
+Employees use **My confidential cases** to submit a concern, add a PDF, and track its status. **People → Confidential cases** opens **Shared queue** by default for HR in scope and users granted **Review confidential cases** through a custom role. **Assigned to me** and **Case assignment** appear only when the user has older cases in that queue. Search and status filters do not hide these tabs.
 
 Run `php spark migrate --all` and configure the existing encryption key and private upload scanner before collecting real cases or evidence.
 

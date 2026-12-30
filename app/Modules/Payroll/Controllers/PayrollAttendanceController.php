@@ -26,7 +26,7 @@ final class PayrollAttendanceController extends PayrollOrganizationController
         }
         $db = db_connect();
         $page = [
-            'section' => 'payroll-attendance', 'navigationKey' => 'payroll-preparation', 'pageTitle' => 'Payroll attendance reconciliation',
+            'section' => 'payroll-attendance', 'navigationKey' => 'payroll-preparation', 'pageTitle' => 'Payable days review',
             'featureView' => 'App\Modules\Payroll\Views\payroll_attendance_sheet',
         ];
         if (! $db->tableExists('hr_payroll_attendance_sheets')) {

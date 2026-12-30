@@ -1,5 +1,7 @@
+<?php if (empty($inline)): ?>
 <details class="payroll-version-links">
 <summary>Links for this draft and attendance version</summary>
+<?php endif ?>
 <nav class="card payroll-run-navigation" aria-label="Payroll run steps">
     <span class="payroll-run-period"><?= esc($runNavigation['period']) ?></span>
     <ol>
@@ -14,4 +16,6 @@
         <?php endforeach ?>
     </ol>
 </nav>
+<?php if (empty($inline)): ?>
 </details>
+<?php endif ?>

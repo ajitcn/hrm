@@ -105,6 +105,19 @@ class Exceptions extends BaseConfig
      */
     public function handler(int $statusCode, Throwable $exception): ExceptionHandlerInterface
     {
+        // CI4 4.7.7 masks the earliest cause and assumes every frame contains args.
+        // PHP can omit them entirely when zend.exception_ignore_args is enabled.
+        while ($exception->getPrevious() !== null) {
+            $exception = $exception->getPrevious();
+        }
+
+        if (array_column($exception->getTrace(), 'args') === []) {
+            $config = clone $this;
+            $config->sensitiveDataInTrace = [];
+
+            return new ExceptionHandler($config);
+        }
+
         return new ExceptionHandler($this);
     }
 }

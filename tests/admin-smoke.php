@@ -27,6 +27,7 @@ if ($mysql) {
     }
 }
 $_ENV = array_replace($_ENV, [
+    'cache.prefix' => 'smoke' . bin2hex(random_bytes(6)),
     'database.default.DSN' => '', 'database.default.DBPrefix' => 'nr',
     'database.default.DBDriver' => $mysql ? 'MySQLi' : 'SQLite3',
     'database.default.database' => $testSchema,
@@ -124,6 +125,14 @@ try {
 $request = Config\Services::incomingrequest(null, false);
 Config\Services::injectMock('request', $request);
 $formFilter = new App\Filters\AjaxFormResponse();
+require __DIR__ . '/employee-workbook-fixture.php';
+if (in_array('--employee-import', $argv, true)) {
+    service('session');
+    session_start();
+    auth('session')->login($hr);
+    require __DIR__ . '/employee-import-review.php';
+    exit(0);
+}
 $request->setMethod('POST');
 $nativeRedirect = redirect()->to(site_url('login'), 303);
 check($formFilter->after($request, $nativeRedirect) === null && $nativeRedirect->getStatusCode() === 303,
@@ -2370,24 +2379,19 @@ check($documentModel->downloadable(array_replace($staffRecord, ['company_id' => 
 $documents->archive($staffRecord, $adminActor, $documentId);
 check($documentModel->downloadable($staffRecord, $documentId) === null, 'Archived documents cannot be downloaded');
 
-$csv = tempnam(WRITEPATH . 'cache', 'employee-csv-');
 try {
-    $importer = new App\Modules\Employees\Services\EmployeeImport($db);
-    $head = "first_name,last_name,email,branch_id,start_date\n";
-    file_put_contents($csv, $head . "Import,Fixture,import-fixture@example.test,$allowed,2026-12-09\n"
-        . "Outside,Scope,outside-scope@example.test,$otherBranch,2026-12-09\n");
-    try {
-        $importer->import($employeeScope, $adminActor, $csv);
-        throw new LogicException('Cross-organization import accepted');
-    } catch (DomainException) {
-        check($db->table('hr_employee_onboarding')->where('email', 'import-fixture@example.test')->countAllResults() === 0,
-            'A failed CSV batch rolls back every row');
-    }
-    file_put_contents($csv, $head . "Import,Fixture,import-fixture@example.test,$allowed,09-12-2026\n");
-    check($importer->import($employeeScope, $adminActor, $csv) === 1, 'A CSV with a day-month-year start date creates an onboarding draft');
-} finally {
-    unlink($csv);
+    importEmployeeFixture($db, $employeeScope, $adminActor, [
+        ['Import', 'Fixture', 'import-fixture@example.test', $allowed, '2026-12-09'],
+        ['Outside', 'Scope', 'outside-scope@example.test', $otherBranch, '2026-12-09'],
+    ]);
+    throw new LogicException('Cross-organization import accepted');
+} catch (DomainException) {
+    check($db->table('hr_employee_onboarding')->where('email', 'import-fixture@example.test')->countAllResults() === 0,
+        'A failed workbook batch leaves no drafts');
 }
+check(importEmployeeFixture($db, $employeeScope, $adminActor, [
+    ['Import', 'Fixture', 'import-fixture@example.test', $allowed, '09-12-2026'],
+]) === 1, 'A directory with a day-month-year start date creates an onboarding draft');
 
 $lifecycle = new App\Modules\Employees\Services\EmploymentLifecycle($db);
 $lifecycle->change($employeeScope, $staffId, $adminActor, 'exited', 'Completed test offboarding');
@@ -2565,16 +2569,13 @@ $organization->save($company, 'employees');
 $overrideDraft = $db->table('hr_employee_onboarding')->where('email', 'override@example.test')->get()->getRowArray();
 check($overrideDraft !== null && $overrideDraft['shift_id'] === null && (int) $overrideDraft['weekly_off_id'] === $weeklyOff,
     'Explicit onboarding selections take precedence over organization defaults');
-$csv = tmpfile();
-$csvPath = stream_get_meta_data($csv)['uri'];
-fwrite($csv, "first_name,last_name,email,branch_id,start_date\nImported,Defaults,defaults-import@example.test,$private,$today\n");
-fflush($csv);
-(new App\Modules\Employees\Services\EmployeeImport($db))->import($attendanceScope, $leaveAdmin, $csvPath);
-fclose($csv);
+importEmployeeFixture($db, $attendanceScope, $leaveAdmin, [
+    ['Imported', 'Defaults', 'defaults-import@example.test', $private, $today],
+]);
 $imported = $db->table('hr_employee_onboarding')->where('email', 'defaults-import@example.test')->get()->getRowArray();
 check((int) $imported['shift_id'] === $firstShift && (int) $imported['weekly_off_id'] === $weeklyOff
     && json_decode($imported['onboarding_profile'], true)['contracted_hours'] === '42.25',
-    'CSV onboarding uses the same organization defaults');
+    'Excel onboarding uses the same organization defaults');
 check(! $dayStatus->evaluate($staffRecord, $workDate, $shiftEnd)['late'], 'Arrival exactly at the branch grace boundary is on time');
 $arrivalPolicy = new App\Modules\Attendance\Services\AttendanceArrivalPolicy($db);
 $defaultShift = $arrivalPolicy->defaultShift($attendanceScope, $private, $today);
@@ -3579,30 +3580,10 @@ $letterController->initController($request, service('response', null, false), se
 check(str_contains($letterController->printLetter($company, $employeeId, 'experience')->getBody(), display_date($completionToday)),
     'Experience letters include an actual exit date');
 
-$workbookPath = tempnam(sys_get_temp_dir(), 'hrmxlsx');
-$excel = new ZipArchive();
-check($excel->open($workbookPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true, 'Synthetic workbook can be created');
-$spreadsheet = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-$relationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-$excel->addFromString('xl/workbook.xml', "<workbook xmlns=\"$spreadsheet\" xmlns:r=\"$relationships\"><sheets><sheet r:id=\"rId1\"/></sheets></workbook>");
-$excel->addFromString('xl/_rels/workbook.xml.rels', "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"$relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>");
-$excel->addFromString('xl/sharedStrings.xml', "<sst xmlns=\"$spreadsheet\"><si><t>Excel</t></si></sst>");
-$headerCells = '';
-foreach (App\Modules\Employees\Services\EmployeeImport::HEADERS as $index => $name) {
-    $headerCells .= '<c r="' . chr(65 + $index) . '1" t="inlineStr"><is><t>' . $name . '</t></is></c>';
-}
-$excel->addFromString('xl/worksheets/sheet1.xml', "<worksheet xmlns=\"$spreadsheet\"><sheetData><row r=\"1\">$headerCells</row>
-    <row r=\"2\"><c r=\"A2\" t=\"s\"><v>0</v></c><c r=\"B2\" t=\"inlineStr\"><is><t>Fixture</t></is></c>
-    <c r=\"C2\" t=\"inlineStr\"><is><t>excel-fixture@example.test</t></is></c><c r=\"D2\"><v>$home</v></c><c r=\"E2\"><v>46400</v></c></row>
-    </sheetData></worksheet>");
-check($excel->close(), 'Synthetic workbook is finalized');
-try {
-    check((new App\Modules\Employees\Services\EmployeeImport($db))->import($attendanceScope, $bulkActor, $workbookPath, 'xlsx') === 1
-        && $db->table('hr_employee_onboarding')->where($attendanceScope + ['email' => 'excel-fixture@example.test'])->countAllResults() === 1,
-        'Excel rows create scoped drafts through the shared import transaction');
-} finally {
-    unlink($workbookPath);
-}
+check(importEmployeeFixture($db, $attendanceScope, $bulkActor, [
+    ['Excel', 'Fixture', 'excel-fixture@example.test', $home, 46400],
+]) === 1 && $db->table('hr_employee_onboarding')->where($attendanceScope + ['email' => 'excel-fixture@example.test'])->countAllResults() === 1,
+    'Excel rows create scoped drafts through the shared import transaction');
 echo "Passed employee notices, asset custody and clearance, settlement, work branches, document access and retention, payslip review, and Excel import.\n";
 
 $locationSetup = new App\Modules\Attendance\Controllers\AttendanceLocationController();
@@ -4735,7 +4716,7 @@ check(str_contains($auditController->index($company)->getBody(), 'The end date m
     'Invalid date ranges and unauthorized organizations fail closed');
 
 $changeReasonFixtures = [
-    ['employee.promoted', $allowed, 'Visible <synthetic reason>'],
+    ['employee.promoted', $allowed, 'Visible <synthetic reason> for R&D'],
     ['employee.promoted', $private, 'Other branch synthetic reason'],
     ['employee.promoted', null, 'Organization-wide synthetic reason'],
     ['confidential_case.reviewed', $allowed, 'Case-only synthetic reason'],
@@ -4746,7 +4727,8 @@ foreach ($changeReasonFixtures as [$event, $branch, $reason]) {
 }
 $request->setGlobal('get', ['view' => 'changes', 'event' => 'employee', 'actor' => (string) $staff->id]);
 $changeHistory = $auditController->index($company)->getBody();
-check(str_contains($changeHistory, 'Visible &lt;synthetic reason&gt;')
+check(str_contains($changeHistory, 'Visible &lt;synthetic reason&gt; for R&amp;D')
+    && ! str_contains($changeHistory, 'Visible <synthetic reason>')
     && str_contains($changeHistory, 'Other branch synthetic reason')
     && str_contains($changeHistory, 'Organization-wide synthetic reason')
     && ! str_contains($changeHistory, 'Synthetic raw payload'),
@@ -4756,7 +4738,8 @@ auth('session')->login($users->findById($locationActorId));
 $auditController->initController($request, service('response', null, false), service('logger'));
 $request->setGlobal('get', ['actor' => (string) $staff->id]);
 $branchHistory = $auditController->index($company)->getBody();
-check(str_contains($branchHistory, 'Visible &lt;synthetic reason&gt;')
+check(str_contains($branchHistory, 'Visible &lt;synthetic reason&gt; for R&amp;D')
+    && ! str_contains($branchHistory, 'Visible <synthetic reason>')
     && ! str_contains($branchHistory, 'Other branch synthetic reason')
     && ! str_contains($branchHistory, 'Organization-wide synthetic reason')
     && ! str_contains($branchHistory, 'Case-only synthetic reason'),
@@ -5677,11 +5660,11 @@ require __DIR__ . '/opening-leave-smoke.php';
 require __DIR__ . '/assigned-leave-policy-smoke.php';
 $catalogAdmin = new App\Modules\Organizations\Services\Administration($db);
 $catalogScope = ['tenant_id' => $tenant, 'company_id' => $company];
-$entry = ['kind' => 'department', 'name' => 'Scoped audit sample', 'permissions' => '[]', 'details' => null];
+$entry = ['kind' => 'department', 'name' => "Children's Care & Research", 'permissions' => '[]', 'details' => null];
 $catalogAdmin->saveCatalogEntry($adminId, 'department', $catalogScope, null, $entry);
 $stored = $db->table('hr_org_catalog')->where($catalogScope + ['name' => $entry['name']])->get()->getRowArray();
-check($stored !== null, 'Created a scoped department');
-$entry['name'] = 'Renamed sample';
+check($stored !== null && $stored['name'] === $entry['name'], 'Scoped department name preserves punctuation');
+$entry['name'] = "Children's Care & Research (100% funded)";
 $catalogAdmin->saveCatalogEntry($adminId, 'department', $catalogScope, $stored, $entry);
 $catalogAdmin->saveCatalogEntry($adminId, 'department', $catalogScope, $stored, $entry);
 foreach ([['role', $company], ['department', $other]] as [$invalidKind, $invalidCompany]) {
@@ -5689,7 +5672,7 @@ foreach ([['role', $company], ['department', $other]] as [$invalidKind, $invalid
         $catalogAdmin->saveCatalogEntry($adminId, $invalidKind, ['company_id' => $invalidCompany] + $catalogScope, $stored, ['name' => 'Invalid']);
         throw new RuntimeException('Out-of-scope catalog change was accepted.');
     } catch (DomainException $expected) {
-        check($db->table('hr_org_catalog')->where(['id' => $stored['id']])->get()->getRow()->name === $entry['name'],
+        check($db->table('hr_org_catalog')->where($catalogScope + ['id' => $stored['id']])->get()->getRow()->name === $entry['name'],
             'Rejected catalog changes leave the original entry intact');
     }
 }

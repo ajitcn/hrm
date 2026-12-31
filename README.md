@@ -17,11 +17,13 @@ Open **Payroll Dashboard** and choose the payroll month. Start with attendance o
 
 The employee pay summary uses saved figures. Before submission it shows the balance before statutory deductions. A submitted run shows proposed net pay until separately approved. The guide reports recorded progress and the existing services still check current sources, approvals and permissions on every change. Statutory policies remain under Settings.
 
+For staging, production cutover, recovery and owner sign-off, use the [production deployment plan](docs/12-production-deployment.md).
+
 ## Local development
 
-Use Composer and PHP with the MySQLi extension for XAMPP local development. The Composer manifest pins CI4 4.7.7 and Shield 1.4.1. From the repository root:
+Use Composer and PHP with the MySQLi extension for XAMPP local development. The Composer manifest pins CI4 4.7.7 and Shield 1.5.0. From the repository root:
 
-1. Run `composer install`. The first successful installation should generate the Composer lock file for the project.
+1. Run `composer install` using the committed lockfile, then `php tests/release-dependencies.php` to check the installed versions and references.
 2. Start MySQL in XAMPP and create a dedicated empty database named `newroot_hrm` in phpMyAdmin with the `utf8mb4` character set. Copy `env` to `.env` if it does not already exist, then set the connection fields below to match your local credentials.
 3. Run `php spark migrate --all`, then `php spark hrm:demo-employee`. The latter prints a generated login for a synthetic employee and runs only in development.
 4. Run `php spark serve --host 127.0.0.1` and open http://127.0.0.1:8080/. Sign in with the generated account, tap in, then tap out with or without a work summary.

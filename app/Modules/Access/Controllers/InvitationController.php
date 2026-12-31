@@ -18,10 +18,6 @@ final class InvitationController extends BaseController
 
     public function redeem()
     {
-        $address = hash('sha256', $this->request->getIPAddress());
-        if (! service('throttler')->check('hrm-invite-' . $address, 10, MINUTE)) {
-            return $this->response->setStatusCode(429)->setBody('Too many attempts. Try again in a minute.');
-        }
         $code = $this->request->getPost('code');
         $password = $this->request->getPost('password');
         try {

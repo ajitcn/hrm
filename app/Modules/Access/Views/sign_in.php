@@ -15,8 +15,6 @@
         <p class="feedback" role="status">Please sign in again for the new month.</p>
     <?php elseif (session()->getFlashdata('credentials_expired')): ?>
         <p class="feedback" role="status">Your session has expired. Please sign in again.</p>
-    <?php elseif (session()->getFlashdata('login_throttled')): ?>
-        <p class="feedback error" role="alert">Too many sign-in attempts. Try again in a minute.</p>
     <?php elseif (session()->getFlashdata('error') || session()->getFlashdata('errors')): ?>
         <p class="feedback error" role="alert"><?= esc(workspace_text('Check your email and password and try again.')) ?></p>
     <?php endif ?>

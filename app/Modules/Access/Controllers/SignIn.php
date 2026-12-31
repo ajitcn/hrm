@@ -2,9 +2,10 @@
 
 namespace App\Modules\Access\Controllers;
 
-use CodeIgniter\Shield\Controllers\LoginController;
-use CodeIgniter\HTTP\RedirectResponse;
+use App\Modules\Access\Services\AuthLimits;
 use App\Modules\Access\Services\MonthlyLogin;
+use CodeIgniter\HTTP\RedirectResponse;
+use CodeIgniter\Shield\Controllers\LoginController;
 
 final class SignIn extends LoginController
 {
@@ -17,16 +18,12 @@ final class SignIn extends LoginController
         if ($authenticator->isPending()) {
             return redirect()->route('auth-action-show');
         }
-        $key = 'hrm-login-' . hash('sha256', $this->request->getIPAddress());
-        if (! service('throttler')->check($key, 10, MINUTE)) {
-            return redirect()->route('login')->with('login_throttled', true);
-        }
-
         $response = parent::loginAction();
         // Shield's failed-login redirect flashes the entire POST body by default.
         session()->remove('_ci_old_input');
         $user = $authenticator->getUser() ?? $authenticator->getPendingUser();
         if ($user !== null) {
+            AuthLimits::loginSucceeded($this->request->getIPAddress(), $this->request->getPost('email'));
             MonthlyLogin::begin($user, $this->request->getPost('remember_month') === '1');
             MonthlyLogin::finish($response);
         }

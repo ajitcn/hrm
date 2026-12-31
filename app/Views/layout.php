@@ -35,7 +35,7 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
     <link rel="stylesheet" href="<?= esc(base_url('hrm.css') . '?v=293', 'attr') ?>">
     <meta name="hrm-editor-close" content="<?= esc(lang('Workspace.close'), 'attr') ?>">
     <meta name="hrm-form-feedback" content="<?= esc(json_encode(lang('Workspace.formFeedback'), JSON_THROW_ON_ERROR), 'attr') ?>">
-    <script type="module" src="<?= esc(base_url('hrm-forms.js') . '?v=100', 'attr') ?>"></script>
+    <script type="module" src="<?= esc(base_url('hrm-forms.js') . '?v=101', 'attr') ?>"></script>
 </head>
 <body class="<?= $signedIn ? 'app-page' : 'auth-page' ?>">
     <a class="skip-link" href="#main-content"><?= esc(lang('Workspace.skip')) ?></a>

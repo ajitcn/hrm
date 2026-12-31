@@ -25,9 +25,6 @@ final class PasswordController extends BaseController
             return redirect()->route('login');
         }
         $redirect = redirect()->to(site_url('account/password'));
-        if (! service('throttler')->check('hrm-password-' . $user->id, 6, MINUTE)) {
-            return $redirect->with('admin_error', 'Too many attempts. Try again in a minute.');
-        }
         try {
             (new AccountPassword(db_connect()))->change(
                 $user,

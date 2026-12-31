@@ -29,6 +29,17 @@ $hidden = $editingDraft ? ['action' => 'edit-draft', 'draft_id' => (string) $emp
 
     <section class="stack" data-onboarding-step>
         <h3><?= esc(workspace_text('Job Information')) ?></h3>
+        <?php if ($editingDraft && ! empty($profile['import_reference'])): ?>
+            <details>
+                <summary>Original Excel details for review</summary>
+                <p class="muted">These references do not assign an employee number, designation or manager.</p>
+                <dl class="configuration-facts">
+                    <?php foreach ($profile['import_reference'] as $label => $value): ?>
+                        <div><dt><?= esc($label) ?></dt><dd><?= esc($value) ?></dd></div>
+                    <?php endforeach ?>
+                </dl>
+            </details>
+        <?php endif ?>
         <?php if (! empty($pendingInvitation)): ?>
             <input type="hidden" name="branch_id" value="<?= (int) $employee['branch_id'] ?>">
             <p class="muted">The invitation fixes the branch and work email until it is cancelled, expires, or is accepted.</p>

@@ -8,7 +8,7 @@ use ZipArchive;
 
 final class ExcelReport
 {
-    public function render(array $columns, iterable $rows): string
+    public function render(array $columns, iterable $rows, array $widths = []): string
     {
         if (! class_exists(ZipArchive::class) || ! class_exists(XMLWriter::class)) {
             throw new DomainException('Excel export requires PHP Zip and XMLWriter.');
@@ -23,7 +23,7 @@ final class ExcelReport
             if ($sheet === false) {
                 throw new DomainException('The Excel worksheet could not be prepared.');
             }
-            $this->sheet($sheet, $columns, $rows);
+            $this->sheet($sheet, $columns, $rows, $widths);
             $zip = new ZipArchive();
             if ($zip->open($path, ZipArchive::OVERWRITE) !== true) {
                 throw new DomainException('The Excel file could not be prepared.');
@@ -62,7 +62,7 @@ final class ExcelReport
             . '" Target="' . $target . '"/></Relationships>';
     }
 
-    private function sheet(string $path, array $columns, iterable $rows): void
+    private function sheet(string $path, array $columns, iterable $rows, array $widths): void
     {
         $xml = new XMLWriter();
         if (! $xml->openUri($path)) {
@@ -70,6 +70,18 @@ final class ExcelReport
         }
         $xml->startDocument('1.0', 'UTF-8');
         $xml->startElementNs(null, 'worksheet', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+        if ($widths !== []) {
+            $xml->startElement('cols');
+            foreach ($widths as $index => $width) {
+                $xml->startElement('col');
+                $xml->writeAttribute('min', (string) ($index + 1));
+                $xml->writeAttribute('max', (string) ($index + 1));
+                $xml->writeAttribute('width', (string) $width);
+                $xml->writeAttribute('customWidth', '1');
+                $xml->endElement();
+            }
+            $xml->endElement();
+        }
         $xml->startElement('sheetData');
         $line = 0;
         $data = static function () use ($columns, $rows): iterable {

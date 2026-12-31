@@ -2,10 +2,10 @@
 
 namespace Config;
 
+use App\Libraries\WritableFileCache;
 use CodeIgniter\Cache\CacheInterface;
 use CodeIgniter\Cache\Handlers\ApcuHandler;
 use CodeIgniter\Cache\Handlers\DummyHandler;
-use CodeIgniter\Cache\Handlers\FileHandler;
 use CodeIgniter\Cache\Handlers\MemcachedHandler;
 use CodeIgniter\Cache\Handlers\PredisHandler;
 use CodeIgniter\Cache\Handlers\RedisHandler;
@@ -146,7 +146,7 @@ class Cache extends BaseConfig
     public array $validHandlers = [
         'apcu'      => ApcuHandler::class,
         'dummy'     => DummyHandler::class,
-        'file'      => FileHandler::class,
+        'file'      => WritableFileCache::class,
         'memcached' => MemcachedHandler::class,
         'predis'    => PredisHandler::class,
         'redis'     => RedisHandler::class,

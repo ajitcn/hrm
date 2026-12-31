@@ -20,7 +20,7 @@ return [
         '403' => 'This request was denied. Refresh the page to check your session and access.',
         '404' => 'This page or record is no longer available.',
         '413' => 'The upload is too large.',
-        '429' => 'Too many attempts. Wait a minute and try again.',
+        '429' => 'Too many attempts. Try again later.',
         'unconfirmed' => 'Check whether your changes were saved before submitting again.',
         'loadFailed' => 'The page could not be loaded. Try again.',
         'unreachable' => 'The server could not be reached. Try again.',

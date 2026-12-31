@@ -1,6 +1,7 @@
 <?= view('components/record_queue_links', ['links' => $links, 'label' => 'Reporting line status'], ['saveData' => false]) ?>
 
 <?php ob_start(); ?>
+<a class="button quiet" href="<?= esc(site_url($action . '/manager-import'), 'attr') ?>">Upload manager assignments</a>
 <a class="button quiet" href="<?= esc(site_url($action), 'attr') ?>"><?= esc(workspace_text('Employee directory')) ?></a>
 <details class="filter-panel">
     <?= view('components/filter_summary', compact('activeFilterCount') + ['context' => ''], ['saveData' => false]) ?>

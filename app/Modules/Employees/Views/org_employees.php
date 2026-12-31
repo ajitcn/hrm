@@ -19,7 +19,7 @@
         <?= form_close() ?>
         <?php if ($canManageEmployees): ?>
             <?= view('components/record_action', ['recordAction' => [
-                'label' => 'Import CSV', 'href' => site_url($action . '/import'), 'icon' => 'file', 'quiet' => true,
+                'label' => 'Import Excel', 'href' => site_url($action . '/import'), 'icon' => 'file', 'quiet' => true,
             ]], ['saveData' => false]) ?>
         <?php endif ?>
         <?php if ($directory !== []): ?><?= view('components/record_view_controls', [], ['saveData' => false]) ?><?php endif ?>

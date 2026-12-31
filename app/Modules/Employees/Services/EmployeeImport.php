@@ -2,116 +2,188 @@
 
 namespace App\Modules\Employees\Services;
 
-use App\Modules\Access\Services\AdminAccess;
-
+use App\Modules\Attendance\Services\AttendanceDates;
 use App\Modules\Employees\Models\EmployeeOnboardingModel;
 use App\Modules\Leave\Services\OpeningLeave;
 use App\Modules\Organizations\Models\OrganizationReadModel;
 use App\Modules\Organizations\Services\Administration;
 use App\Modules\Organizations\Services\ContractedHours;
+use App\Modules\Organizations\Services\EmploymentTypes;
 use App\Modules\Organizations\Services\PolicyDefaults;
 use CodeIgniter\Database\BaseConnection;
 use DomainException;
 
 final class EmployeeImport
 {
-    public const HEADERS = ['first_name', 'last_name', 'email', 'branch_id', 'start_date'];
     public const MAX_ROWS = 250;
 
     public function __construct(private BaseConnection $db)
     {
     }
 
-    public function import(array $scope, int $actor, string $path, string $format = 'csv', ?array $branches = null): int
+    public function read(string $path): array
     {
-        $rows = match ($format) {
-            'csv' => $this->csvRows($path),
-            'xlsx' => (new EmployeeWorkbook())->rows($path),
-            default => throw new DomainException('Choose a CSV or Excel .xlsx file.'),
-        };
+        $rows = (new EmployeeWorkbook())->rows($path);
         if ($rows === []) {
             throw new DomainException('The file contains no employee records.');
         }
-        return $this->save($scope, $actor, $rows, $format, $branches);
-    }
-
-    private function csvRows(string $path): array
-    {
-        $stream = fopen($path, 'rb');
-        if ($stream === false) {
-            throw new DomainException('The uploaded CSV could not be read.');
+        foreach ($rows as $line => &$row) {
+            if (! mb_check_encoding($row, 'UTF-8')) {
+                throw new DomainException("Save the file as UTF-8. Check row $line.");
+            }
+            unset($row['Full Name'], $row['Month Of Start'], $row['Length Of Service']);
         }
-        $rows = [];
-        try {
-            $header = fgetcsv($stream, escape: '');
-            if ($header !== false) {
-                $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', $header[0] ?? '');
-            }
-            if ($header !== self::HEADERS) {
-                throw new DomainException('Use the employee CSV template and keep the column headings.');
-            }
-            $line = 1;
-            while (($row = fgetcsv($stream, escape: '')) !== false) {
-                $line++;
-                if ($row === [null]) {
-                    continue;
-                }
-                if (count($row) !== count(self::HEADERS) || count($rows) >= self::MAX_ROWS) {
-                    throw new DomainException("Check the columns on row $line. Import up to 250 employees at a time.");
-                }
-                $rows[$line] = array_combine(self::HEADERS, $row);
-            }
-        } finally {
-            fclose($stream);
+        unset($row);
+        if (strlen(serialize($rows)) > 1_500_000) {
+            throw new DomainException('Split this file into smaller batches before reviewing.');
         }
         return $rows;
     }
 
-    private function save(array $scope, int $actor, array $rows, string $format, ?array $branches): int
+    public function review(array $scope, array $rows, ?array $branches): array
+    {
+        if ($rows === [] || count($rows) > self::MAX_ROWS) {
+            throw new DomainException('Review a file with 1 to 250 employees.');
+        }
+        $organizations = new OrganizationReadModel($this->db);
+        $organization = $organizations->activeCompany((int) $scope['company_id'], (int) $scope['tenant_id'])
+            ?? throw new DomainException('Select an active organization.');
+        $sites = $locations = [];
+        foreach ($organizations->branches($scope, $branches) as $site) {
+            if ($site['archived_at'] === null) {
+                $sites[(int) $site['id']] = $site;
+                $locations[mb_strtolower(trim($site['name']))][] = (int) $site['id'];
+            }
+        }
+        $departments = [];
+        foreach ($organizations->catalog($scope, 'department') as $department) {
+            $departments[mb_strtolower(trim($department['name']))][] = $department;
+        }
+        $contacts = new EmployeeContacts($this->db, $scope);
+        $numbers = new EmployeeNumber($this->db);
+        $types = EmploymentTypes::options($organization);
+        $hours = ContractedHours::fromOrganization($organization);
+        $emails = $ids = [];
+        foreach ($rows as $line => $row) {
+            $emails[strtolower(trim($row['Work Email']))][] = $line;
+            if (($row['Employee Id'] ?? '') !== '') {
+                $ids[mb_strtolower($row['Employee Id'])][] = $line;
+            }
+        }
+        $items = $drafts = [];
+        foreach ($rows as $line => $row) {
+            $errors = [];
+            $input = $this->directoryInput($row, $organization, $locations, $types, $errors);
+            $role = trim($row['Job Role']);
+            $departmentId = null;
+            if ($role !== '') {
+                $matches = $departments[mb_strtolower($role)] ?? [];
+                if ($matches === []) {
+                    $errors[] = 'Job Role does not match an existing department in this organization.';
+                } elseif (count($matches) > 1) {
+                    $errors[] = 'Job Role matches multiple departments. Check the department names.';
+                } else {
+                    $departmentId = (int) $matches[0]['id'];
+                    $role = $matches[0]['name'];
+                }
+            }
+            $branch = filter_var($input['branch_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (! isset($sites[$branch])) {
+                $errors[] = 'Location must match one available branch.';
+            }
+            $email = strtolower(trim($input['email']));
+            if (strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $errors[] = 'Enter a valid work email.';
+            } elseif (count($emails[$email]) > 1) {
+                $errors[] = 'Duplicate work email on rows ' . implode(', ', $emails[$email]) . '.';
+            } else {
+                try {
+                    $contacts->reserve($email, '');
+                } catch (DomainException $error) {
+                    $errors[] = $error->getMessage();
+                }
+            }
+            $number = $row['Employee Id'] ?? '';
+            if ($number !== '' && count($ids[mb_strtolower($number)]) > 1) {
+                $errors[] = 'Duplicate Employee Id in this sheet.';
+            } else {
+                try {
+                    $numbers->checkImported($scope, $number);
+                } catch (DomainException $error) {
+                    $errors[] = $error->getMessage();
+                }
+            }
+            $input['start_date'] = trim($input['start_date']);
+            if (preg_match('/^(\d{2})-(\d{2})-(\d{4})$/D', $input['start_date'], $date)) {
+                $input['start_date'] = $date[3] . '-' . $date[2] . '-' . $date[1];
+            }
+            $start = $input['start_date'];
+            if ($start !== '' && ! AttendanceDates::validDate($start)) {
+                $errors[] = 'Enter a valid start date.';
+                $input['start_date'] = '';
+            }
+            $name = implode(' ', array_filter(array_map('trim', [
+                $input['first_name'], $input['middle_name'] ?? '', $input['last_name'],
+            ]), 'strlen'));
+            if (mb_strlen($name) > 120) {
+                $errors[] = 'The full name must be at most 120 characters.';
+            }
+            try {
+                $profile = EmployeeOnboardingProfile::fromInput($input);
+                if ($hours !== '') {
+                    $profile['contracted_hours'] = $hours;
+                }
+                if (! empty($input['import_reference'])) {
+                    $profile['import_reference'] = $input['import_reference'];
+                }
+            } catch (DomainException $error) {
+                $errors[] = $error->getMessage();
+            }
+            if ($errors === []) {
+                $drafts[$line] = compact('name', 'email', 'profile', 'branch', 'number', 'departmentId');
+            }
+            $items[$line] = [
+                'name' => $name, 'email' => $email, 'number' => $number, 'errors' => $errors,
+                'role' => $role, 'departmentId' => $departmentId,
+                'branch' => $sites[$branch]['name'] ?? $row['Location'],
+                'start' => $start, 'type' => $input['employment_type'] ?? '',
+                'reference' => $input['import_reference'] ?? [], 'company' => $row['Company'] ?? '',
+            ];
+        }
+        $invalid = count($items) - count($drafts);
+        // Bind confirmation to the exact preview, including resolved branch IDs.
+        $signature = $invalid ? null : hash('sha256', serialize([$scope, $items, $drafts]));
+        return compact('items', 'invalid', 'signature', 'drafts', 'sites');
+    }
+
+    public function confirm(array $scope, int $actor, array $rows, ?array $branches, ?string $signature): int
     {
         $admin = new Administration($this->db);
-        return $admin->write(function () use ($scope, $actor, $rows, $admin, $format, $branches): int {
+        return $admin->write(function () use ($scope, $actor, $rows, $admin, $branches, $signature): int {
+            (new OrganizationReadModel($this->db))->lock($scope);
+            $review = $this->review($scope, $rows, $branches);
+            if ($signature === null || $review['signature'] === null || ! hash_equals($signature, $review['signature'])) {
+                throw new DomainException('Review the file again and resolve all errors before importing.');
+            }
             $model = new EmployeeOnboardingModel($this->db);
-            $organizations = new OrganizationReadModel($this->db);
-            $organizations->lock($scope);
-            $organization = $organizations->activeCompany((int) $scope['company_id'], (int) $scope['tenant_id'])
-                ?? throw new DomainException('Select an active organization.');
-            $hours = ContractedHours::fromOrganization($organization);
             $defaults = new PolicyDefaults($this->db);
             $numbers = new EmployeeNumber($this->db);
             $opening = (new OpeningLeave($this->db))->snapshot($scope, $actor);
             $openingSnapshot = json_encode($opening, JSON_THROW_ON_ERROR);
-            $contacts = new EmployeeContacts($this->db, $scope);
-            foreach ($rows as $line => $input) {
+            // Reserve supplied numbers before a blank row can take one from the sequence.
+            uasort($review['drafts'], static fn ($a, $b) => ($a['number'] === '') <=> ($b['number'] === ''));
+            foreach ($review['drafts'] as $line => $draft) {
+                $branch = $draft['branch'];
+                $profile = $draft['profile'];
                 try {
-                    if (preg_match('/^(\d{2})-(\d{2})-(\d{4})$/D', trim($input['start_date']), $date)) {
-                        $input['start_date'] = $date[3] . '-' . $date[2] . '-' . $date[1];
-                    }
-                    $profile = EmployeeOnboardingProfile::fromInput($input);
-                    if ($hours !== '') {
-                        $profile['contracted_hours'] = $hours;
-                    }
-                    $name = $profile['first_name'] . ' ' . $profile['last_name'];
-                    $email = strtolower(trim($input['email']));
-                    $branch = filter_var($input['branch_id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-                    if ($branch === false || strlen($email) > 254 || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                        throw new DomainException('Enter a valid work email and branch ID.');
-                    }
-                    AdminAccess::requireBranch($branches, $branch);
-                    if (mb_strlen($name) > 120) {
-                        throw new DomainException('The full employee name must be at most 120 characters.');
-                    }
-                    $branchRecord = $organizations->activeBranch($scope, $branch)
-                        ?? throw new DomainException('Select an active branch within this organization.');
-                    $contacts->reserve($email, $profile['phone'] ?? '');
                     $id = $model->insert($scope + [
-                        'branch_id' => $branch, 'name' => $name,
-                        'email' => $email, 'onboarding_profile' => json_encode($profile, JSON_THROW_ON_ERROR),
+                        'branch_id' => $branch, 'name' => $draft['name'], 'department_id' => $draft['departmentId'],
+                        'email' => $draft['email'], 'onboarding_profile' => json_encode($profile, JSON_THROW_ON_ERROR),
                         'opening_leave_snapshot' => $openingSnapshot,
-                    ] + $defaults->assignments($scope, $branchRecord, $profile['start_date']));
-                    $numbers->save($admin, $actor, $scope + ['branch_id' => $branch], (int) $id, true, '');
+                    ] + $defaults->assignments($scope, $review['sites'][$branch], $profile['start_date']));
+                    $numbers->save($admin, $actor, $scope + ['branch_id' => $branch], (int) $id, true, $draft['number'], imported: true);
                     $admin->record($actor, 'employee_onboarding.imported', (int) $id, $scope + ['branch_id' => $branch], null,
-                        ['source' => $format, 'opening_leave_units' => $opening['units']]);
+                        ['source' => 'xlsx', 'department_id' => $draft['departmentId'], 'opening_leave_units' => $opening['units']]);
                 } catch (DomainException $error) {
                     throw new DomainException("Row $line: " . $error->getMessage());
                 } catch (\CodeIgniter\Database\Exceptions\DatabaseException) {
@@ -120,5 +192,37 @@ final class EmployeeImport
             }
             return count($rows);
         });
+    }
+
+    private function directoryInput(array $row, array $organization, array $locations, array $types, array &$errors): array
+    {
+        if (mb_strtolower($row['Company']) !== mb_strtolower(trim($organization['name']))) {
+            $errors[] = 'Company must match the selected organization.';
+        }
+        $matches = $locations[mb_strtolower($row['Location'])] ?? [];
+        $type = $row['Employment Type'];
+        if ($type !== '' && ! in_array($type, $types, true)) {
+            $key = static fn (string $text): string => mb_strtolower(str_replace('-', ' ', $text));
+            $choices = array_values(array_filter($types, static fn (string $option): bool => $key($option) === $key($type)));
+            if (count($choices) !== 1) {
+                $errors[] = 'Choose an employment type from General settings.';
+            } else {
+                $type = $choices[0];
+            }
+        }
+        // Job references never assign a role or reporting relationship.
+        $reference = [];
+        foreach (['Reports To', 'Continuous Service Date'] as $field) {
+            if (mb_strlen($row[$field]) > 160) {
+                $errors[] = "Use at most 160 characters for $field.";
+            } elseif ($row[$field] !== '') {
+                $reference[$field] = $row[$field];
+            }
+        }
+        return [
+            'first_name' => $row['First Name'], 'middle_name' => $row['Middle Name'], 'last_name' => $row['Last Name'],
+            'email' => $row['Work Email'], 'branch_id' => count($matches) === 1 ? $matches[0] : null,
+            'start_date' => $row['Start Date'], 'employment_type' => $type, 'import_reference' => $reference,
+        ];
     }
 }

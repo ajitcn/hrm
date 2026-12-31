@@ -27,9 +27,6 @@ final class EmailController extends BaseController
             return redirect()->route('login');
         }
         $redirect = redirect()->to(site_url('account/email'));
-        if (! service('throttler')->check('hrm-email-' . $actor, 6, MINUTE)) {
-            return $redirect->with('admin_error', 'Too many attempts. Try again in a minute.');
-        }
         try {
             (new AccountEmail(db_connect()))->change(
                 $this->field('new_email'),

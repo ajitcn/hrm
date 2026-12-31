@@ -2,6 +2,8 @@
 
 namespace App\Modules\Employees\Services;
 
+use App\Modules\Organizations\Services\EmploymentTypes;
+use App\Modules\Reports\Services\ExcelReport;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -10,11 +12,32 @@ use ZipArchive;
 
 final class EmployeeWorkbook
 {
+    public const MANAGER_HEADERS = ['Employee Number', 'Assigned To Employee Number'];
+    public const DIRECTORY_HEADERS = [
+        'Employee Id', 'First Name', 'Middle Name', 'Last Name', 'Full Name', 'Work Email',
+        'Start Date', 'Month Of Start', 'Continuous Service Date', 'Length Of Service',
+        'Job Role', 'Company', 'Location', 'Reports To', 'Employment Type',
+    ];
     private const XML_LIMIT = 2_000_000;
     private const SHEET_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
     private const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 
-    public function rows(string $file): array
+    public function sample(array $organization, array $branches): string
+    {
+        // Use fictional employees and only the importing user's visible locations.
+        $type = EmploymentTypes::options($organization)[0] ?? '';
+        $first = $branches[0]['name'] ?? 'Enter branch name';
+        $rows = [
+            ['SAMPLE 001', 'Asha', '', 'Example', 'Asha Example', 'asha@example.test', '12/Aug/2025',
+                'Aug 2025', '', '', '', $organization['name'], $first, '', $type],
+            ['SAMPLE 002', 'Ravi', 'K', 'Example', 'Ravi K Example', 'ravi@example.test', '03/Sep/2025',
+                'Sep 2025', '', '', '', $organization['name'], $branches[1]['name'] ?? $first, 'Asha Example', $type],
+        ];
+        return (new ExcelReport())->render(self::DIRECTORY_HEADERS, $rows,
+            [18, 16, 16, 16, 24, 32, 18, 19, 28, 22, 22, 36, 30, 24, 23]);
+    }
+
+    public function rows(string $file, bool $managers = false): array
     {
         if (! class_exists(ZipArchive::class)) {
             throw new DomainException('Enable PHP Zip to import Excel workbooks.');
@@ -35,7 +58,7 @@ final class EmployeeWorkbook
                     $strings[] = $this->cellText($item);
                 }
             }
-            return $this->worksheet($this->xml($zip, $sheetPath), $strings, $date1904);
+            return $this->worksheet($this->xml($zip, $sheetPath), $strings, $date1904, $managers);
         } finally {
             $zip->close();
         }
@@ -54,17 +77,19 @@ final class EmployeeWorkbook
         throw new DomainException('Use a workbook with the employee template on its first worksheet.');
     }
 
-    private function worksheet(SimpleXMLElement $sheet, array $strings, bool $date1904): array
+    private function worksheet(SimpleXMLElement $sheet, array $strings, bool $date1904, bool $managers): array
     {
+        $headers = $managers ? self::MANAGER_HEADERS : self::DIRECTORY_HEADERS;
         $rows = [];
         $previous = 0;
+        $hasHeader = false;
         foreach ($sheet->children(self::SHEET_NS)->sheetData->row as $row) {
             $number = (int) $row->attributes()->r;
             if ($number > 10000 || $number <= $previous) {
                 throw new DomainException('Use sequential rows starting at row 1 in the employee template.');
             }
             $previous = $number;
-            $values = array_fill_keys(['A', 'B', 'C', 'D', 'E'], '');
+            $values = array_fill_keys(range('A', $managers ? 'B' : 'O'), '');
             $seen = [];
             foreach ($row->c as $cell) {
                 if ($cell->f->count() > 0) {
@@ -96,33 +121,44 @@ final class EmployeeWorkbook
                     throw new DomainException("Check duplicate cells on row $number.");
                 }
                 $seen[$ref[1]] = true;
-                $values[$ref[1]] = $ref[1] === 'E' && $number > 1
-                    ? $this->date($value, $type, $date1904, $number) : trim($value);
+                $values[$ref[1]] = $ref[1] === 'G' && $number > 1
+                    ? $this->date($value, $type, $date1904) : trim($value);
             }
 
             if ($number === 1) {
-                if (array_values($values) !== EmployeeImport::HEADERS) {
-                    throw new DomainException('Keep the five headings from the employee import template.');
+                if ($managers && array_map('strtolower', array_values($values)) !== array_map('strtolower', $headers)) {
+                    throw new DomainException('Use Employee Number in A1 and Assigned To Employee Number in B1.');
                 }
-                $rows[1] = $values;
+                if (! $managers && array_values($values) !== $headers) {
+                    throw new DomainException('Use the 15 employee directory headings in the order shown on the import page.');
+                }
+                $hasHeader = true;
             } elseif (implode('', $values) !== '') {
-                if (! isset($rows[1]) || count($rows) >= EmployeeImport::MAX_ROWS + 1) {
+                if (! $hasHeader || count($rows) >= EmployeeImport::MAX_ROWS) {
                     throw new DomainException('Keep the template headings and import up to 250 employees at a time.');
                 }
-                $rows[$number] = array_combine(EmployeeImport::HEADERS, array_values($values));
+                $rows[$number] = array_combine($headers, array_values($values));
             }
         }
-        unset($rows[1]);
         return $rows;
     }
 
-    private function date(string $value, string $type, bool $date1904, int $row): string
+    private function date(string $value, string $type, bool $date1904): string
     {
+        // Preserve invalid text for row-level feedback alongside the other errors.
+        $value = trim($value);
+        if (preg_match('~^\d{1,2}/[A-Za-z]{3}/\d{4}$~D', $value)) {
+            $date = DateTimeImmutable::createFromFormat('!j/M/Y', $value, new DateTimeZone('UTC'));
+            if (! $date || strcasecmp($date->format('j/M/Y'), ltrim($value, '0')) !== 0) {
+                return $value;
+            }
+            return $date->format('Y-m-d');
+        }
         if ($value === '' || ! in_array($type, ['', 'n'], true)) {
-            return trim($value);
+            return $value;
         }
         if (! ctype_digit($value) || (int) $value > 2_900_000 || (! $date1904 && (int) $value < 61)) {
-            throw new DomainException("Enter a valid start date on row $row.");
+            return $value;
         }
         $base = new DateTimeImmutable($date1904 ? '1904-01-01' : '1899-12-30', new DateTimeZone('UTC'));
         return $base->modify('+' . (int) $value . ' days')->format('Y-m-d');

@@ -1,11 +1,16 @@
 # Running Application Tests
 
+## Release dependency check
+
+Run `composer audit --locked --no-dev` against a current advisory feed. After `composer install`, run `php tests/release-dependencies.php` and `composer audit --no-dev` in the same build workspace. The PHP check compares versions and commit references in installed Composer metadata with the production lockfile. It is separate from the functional checks below. Re-run the functional suites against the matching installation before promotion.
+
 ## New Roots HRM checks
 
 Run these from the repository root with the Composer dependencies installed.
 
 ```sh
 php tests/route-audit.php
+php tests/production-controls.php
 php tests/admin-smoke.php
 php tests/admin-smoke.php --monthly-login
 php tests/planner-availability.php
@@ -22,121 +27,22 @@ The admin smoke suite uses synthetic records in an in-memory SQLite database by 
 
 For a responsive check, open Attendance Corrections, Daily Status, Attendance Register, Employee Verification and Statutory Reconciliation with the sidebar expanded at 1024 pixels. Verify that List shows labelled values without horizontal scrolling, Cards hides List, and filters and review dialogs still open. Repeat at phone and desktop widths.
 
+## Disposable MySQLi run
+
+Use a separate loopback MySQL or MariaDB test instance with an empty utf8mb4 schema named `hrm_employee_smoke_<suffix>`. Choose a unique lowercase alphanumeric suffix of up to 30 characters. Grant a temporary account migration and data privileges on that schema only. Supply `HRM_SMOKE_MYSQL_DATABASE`, `HRM_SMOKE_MYSQL_PORT`, `HRM_SMOKE_MYSQL_USER` and `HRM_SMOKE_MYSQL_PASSWORD` in the test process environment. Keep credentials out of command history and the application environment file.
+
+Run `php tests/admin-smoke.php --mysql` with MySQLi enabled. On the Windows PHP 8.5 CLI here use `php -d extension=mysqli tests/admin-smoke.php --mysql`. The suite verifies the database name and rejects populated schemas before migration. It includes the monthly login checks. Start with another fresh schema for a separate `--mysql --monthly-login` run.
+
+For a disposable XAMPP MariaDB 10.4.32 instance, initialize a new data directory with `mysql_install_db.exe` and a temporary administrator credential. Run `mysqld.exe` with `--no-defaults` first, a dedicated data directory, PID file, temporary directory, unused port, `--bind-address=127.0.0.1`, `--skip-name-resolve` and `--console`. Keep the process and test in the same terminal session. Verify its PID and `SELECT @@datadir` before provisioning or shutting down. Use the matching `mysqladmin.exe` on the isolated port to shut it down and discard only the temporary directory after exit.
+
 ## Framework unit tests
 
-This is the quick-start to CodeIgniter testing. Its intent is to describe what
-it takes to set up your application and get it ready to run unit tests.
-It is not intended to be a full description of the test features that you can
-use to test your application. Those details can be found in the documentation.
+Use PHP 8.2 with SQLite3, DOM, XML, XMLWriter and mbstring. Install PHPUnit 10.5.64 in an isolated tools directory on a connected build machine. The project Composer manifest contains application dependencies only. From a fresh checkout in PowerShell after installing the application dependencies, run
 
-## Resources
-
-* [CodeIgniter 4 User Guide on Testing](https://codeigniter.com/user_guide/testing/index.html)
-* [PHPUnit docs](https://phpunit.de/documentation.html)
-* [Any tutorials on Unit testing in CI4?](https://forum.codeigniter.com/showthread.php?tid=81830)
-
-## Requirements
-
-It is recommended to use the latest version of PHPUnit. At the time of this
-writing, we are running version 9.x. Support for this has been built into the
-**composer.json** file that ships with CodeIgniter and can easily be installed
-via [Composer](https://getcomposer.org/) if you don't already have it installed globally.
-
-```console
-> composer install
+```powershell
+New-Item -ItemType Directory -Force -Path tmp/hrm-phpunit-10 | Out-Null
+composer --working-dir=tmp/hrm-phpunit-10 --no-plugins --no-scripts require --dev phpunit/phpunit:10.5.64
+& D:\xampp-8.2\php\php.exe -d extension=sqlite3 tests/run-phpunit.php
 ```
 
-If running under macOS or Linux, you can create a symbolic link to make running tests a touch nicer.
-
-```console
-> ln -s ./vendor/bin/phpunit ./phpunit
-```
-
-You also need to install [XDebug](https://xdebug.org/docs/install) in order
-for code coverage to be calculated successfully. After installing `XDebug`, you must add `xdebug.mode=coverage` in the **php.ini** file to enable code coverage.
-
-## Setting Up
-
-A number of the tests use a running database.
-In order to set up the database edit the details for the `tests` group in
-**app/Config/Database.php** or **.env**.
-Make sure that you provide a database engine that is currently running on your machine.
-More details on a test database setup are in the
-[Testing Your Database](https://codeigniter.com/user_guide/testing/database.html) section of the documentation.
-
-## Running the tests
-
-The entire test suite can be run by simply typing one command-line command from the main directory.
-
-```console
-> ./phpunit
-```
-
-If you are using Windows, use the following command.
-
-```console
-> vendor\bin\phpunit
-```
-
-You can limit tests to those within a single test directory by specifying the
-directory name after phpunit.
-
-```console
-> ./phpunit app/Models
-```
-
-## Generating Code Coverage
-
-To generate coverage information, including HTML reports you can view in your browser,
-you can use the following command:
-
-```console
-> ./phpunit --colors --coverage-text=tests/coverage.txt --coverage-html=tests/coverage/ -d memory_limit=1024m
-```
-
-This runs all of the tests again collecting information about how many lines,
-functions, and files are tested. It also reports the percentage of the code that is covered by tests.
-It is collected in two formats: a simple text file that provides an overview as well
-as a comprehensive collection of HTML files that show the status of every line of code in the project.
-
-The text file can be found at **tests/coverage.txt**.
-The HTML files can be viewed by opening **tests/coverage/index.html** in your favorite browser.
-
-## PHPUnit XML Configuration
-
-The repository has a ``phpunit.dist.xml`` file in the project root that's used for
-PHPUnit configuration. This is used to provide a default configuration if you
-do not have your own configuration file in the project root.
-
-The normal practice would be to copy ``phpunit.dist.xml`` to ``phpunit.xml``
-(which is git ignored), and to tailor it as you see fit.
-For instance, you might wish to exclude database tests, or automatically generate
-HTML code coverage reports.
-
-## Test Cases
-
-Every test needs a *test case*, or class that your tests extend. CodeIgniter 4
-provides one class that you may use directly:
-* `CodeIgniter\Test\CIUnitTestCase`
-
-Most of the time you will want to write your own test cases that extend `CIUnitTestCase`
-to hold functions and services common to your test suites.
-
-## Creating Tests
-
-All tests go in the **tests/** directory. Each test file is a class that extends a
-**Test Case** (see above) and contains methods for the individual tests. These method
-names must start with the word "test" and should have descriptive names for precisely what
-they are testing:
-`testUserCanModifyFile()` `testOutputColorMatchesInput()` `testIsLoggedInFailsWithInvalidUser()`
-
-Writing tests is an art, and there are many resources available to help learn how.
-Review the links above and always pay attention to your code coverage.
-
-### Database Tests
-
-Tests can include migrating, seeding, and testing against a mock or live database.
-Be sure to modify the test case (or create your own) to point to your seed and migrations
-and include any additional steps to be run before tests in the `setUp()` method.
-See [Testing Your Database](https://codeigniter.com/user_guide/testing/database.html)
-for details.
+If SQLite3 is already enabled use `php tests/run-phpunit.php`. The runner loads the CI4 test bootstrap directly because the Windows sandbox can report a false negative for PHP's file readability check. It includes database, session and unit examples and fails on an empty suite. On conventional hosts a compatible PHPUnit CLI can use `phpunit -c phpunit.xml.dist` with the same test groups. Both entry points check for the in-memory SQLite test group before running migrations. Keep test tooling outside release artifacts.

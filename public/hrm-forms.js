@@ -388,7 +388,8 @@ async function renderPage(response, request, form) {
         ? form.closest('.record-toolbar')?.querySelector('h2') : null;
     const error = shell.querySelector('.feedback.error[role="alert"]');
     updateToken(page.querySelector('meta[name="hrm-csrf-token"]')?.content);
-    if (sameSection && error && request.method === 'POST') {
+    // File reviews must replace stale rows and confirmation controls even on validation errors.
+    if (sameSection && error && request.method === 'POST' && !form.hasAttribute('data-page-feedback')) {
         showError(form, error.textContent);
         return;
     }

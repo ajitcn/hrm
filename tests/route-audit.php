@@ -21,6 +21,20 @@ $public = [
     'POST billing/webhooks/stripe',
 ];
 $routes = service('routes')->loadRoutes();
+foreach ([
+    'POST login' => 'login',
+    'POST invitation' => 'invite',
+    'GET auth/a/show' => 'show',
+    'POST auth/a/handle' => 'send',
+    'POST auth/a/verify' => 'verify',
+    'POST account/password' => 'password',
+    'POST account/email' => 'email',
+] as $route => $action) {
+    [$verb, $path] = explode(' ', $route);
+    if (! in_array('auth-rate:' . $action, $routes->getFiltersForRoute($path, $verb), true)) {
+        throw new RuntimeException("Missing authentication limit on $route");
+    }
+}
 $count = 0;
 foreach (['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as $verb) {
     foreach ($routes->getRoutes($verb) as $path => $handler) {

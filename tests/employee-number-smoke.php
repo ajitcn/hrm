@@ -29,13 +29,9 @@ $autoEmployee = $db->table('hr_employee_onboarding')->where($attendanceScope + [
 check($numberModel->assignedTo($attendanceScope + ['employee_id' => $autoEmployee['employee_id']])['number'] === $autoNumber,
     'Activation transfers the automatic number without assigning a new number');
 
-$autoCsv = tempnam(WRITEPATH . 'cache', 'hrm-number-');
-try {
-    file_put_contents($autoCsv, "first_name,last_name,email,branch_id,start_date\nAuto,Import,auto-number-import@example.test,$allowed,2001-09-01\n");
-    (new App\Modules\Employees\Services\EmployeeImport($db))->import($attendanceScope, (int) $orgAdmin->id, $autoCsv);
-} finally {
-    unlink($autoCsv);
-}
+importEmployeeFixture($db, $attendanceScope, (int) $orgAdmin->id, [
+    ['Auto', 'Import', 'auto-number-import@example.test', $allowed, '2001-09-01'],
+]);
 $importedNumberDraft = $db->table('hr_employee_onboarding')->where($attendanceScope + ['email' => 'auto-number-import@example.test'])->get()->getRowArray();
 check($numberModel->assignedTo($attendanceScope + ['onboarding_id' => $importedNumberDraft['id']])['number']
     === $autoCompany['employee_number_prefix'] . ((int) $autoCompany['employee_number_sequence'] + 3), 'Employee imports receive an automatic number');

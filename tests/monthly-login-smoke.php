@@ -78,13 +78,38 @@ $pendingLogin = $monthlyLogin->loginAction();
 check(auth('session')->getAuthenticator()->isPending() && ! $pendingLogin->hasCookie(MonthlyLogin::COOKIE),
     'Remember me waits for email verification');
 $challenge = new \App\Modules\Access\Authentication\ExpiringEmail2FA();
+$rate = new \App\Modules\Access\Filters\AuthRate();
+$checkLimit = static function (string $name, int $allowed) use ($request, $rate): void {
+    for ($i = 0; $i < $allowed; $i++) {
+        check($rate->before($request, [$name]) === null, "Allow $name within its budget");
+    }
+    $limited = $rate->before($request, [$name]);
+    check($limited?->getStatusCode() === 429 && (int) $limited->getHeaderLine('Retry-After') > 0,
+        "Limit $name with retry guidance");
+    Config\Services::resetSingle('response');
+};
+$checkLimit('login', 5);
+\App\Modules\Access\Services\AuthLimits::loginSucceeded($request->getIPAddress(), strtoupper($monthlyPost['email']));
+check($rate->before($request, ['login']) === null, 'Successful login clears the normalized account limit');
+$checkLimit('invite', 10);
+$checkLimit('show', 3);
+$checkLimit('send', 3);
+// Let the shared challenge IP bucket refill before isolating the per-code checks.
+service('throttler')->setTestTime(time() + MINUTE);
 $code = $challenge->createIdentity(auth('session')->getAuthenticator()->getPendingUser());
+$checkLimit('verify', 5);
+$code = $challenge->createIdentity(auth('session')->getAuthenticator()->getPendingUser());
+check($rate->before($request, ['verify']) === null, 'A replacement challenge has its own verification counter');
 $request->setGlobal('post', ['token' => $code]);
 $verifiedLogin = $challenge->verify($request);
 check(auth()->loggedIn() && $verifiedLogin->hasCookie(MonthlyLogin::COOKIE), 'Verified credentials issue a monthly token');
+$checkLimit('email', 6);
+$checkLimit('password', 6);
+Config\Services::resetSingle('throttler');
 $db->table($rememberTable)->where('user_id', $monthlyUser)->update(['expires' => gmdate('Y-m-d H:i:s', time() - 1)]);
 check(! MonthlyLogin::restore($verifiedLogin->getCookie(MonthlyLogin::COOKIE)->getValue(), $verifiedLogin),
     'Expired tokens fail even when the browser still presents the cookie');
 auth()->logout();
 config('Auth')->actions['login'] = null;
+echo "Passed sign-in and challenge limits.\n";
 echo "Passed email challenge and stale cookie checks.\n";

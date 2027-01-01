@@ -105,3 +105,4 @@ check(json_decode($emailReply->getBody(), true)['location'] === site_url('accoun
 auth()->logout();
 echo "Passed owner-only email change and old/new sign-in checks.\n";
 require __DIR__ . '/monthly-login-smoke.php';
+require __DIR__ . '/password-recovery-smoke.php';

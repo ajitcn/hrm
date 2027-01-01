@@ -11,6 +11,7 @@
         <p class="muted"><?= esc(workspace_text('Use your New Roots work account.')) ?></p>
     </header>
     <?php if (session()->getFlashdata('invite_accepted')): ?><p class="feedback" role="status"><?= esc(workspace_text('Invitation accepted. Sign in with your work email and new password.')) ?></p><?php endif ?>
+    <?php if (session()->getFlashdata('password_reset')): ?><p class="feedback" role="status">Password reset. Sign in with your new password.</p><?php endif ?>
     <?php if (session()->getFlashdata('monthly_login_expired')): ?>
         <p class="feedback" role="status">Please sign in again for the new month.</p>
     <?php elseif (session()->getFlashdata('credentials_expired')): ?>
@@ -24,7 +25,10 @@
             <input id="work-email" name="email" type="email" autocomplete="username" maxlength="254" required>
         </div>
         <div class="login-field">
-            <label for="work-password"><?= esc(workspace_text('Password')) ?></label>
+            <div class="login-password-heading">
+                <label for="work-password"><?= esc(workspace_text('Password')) ?></label>
+                <a href="<?= esc(site_url('forgot-password'), 'attr') ?>">Forgot password?</a>
+            </div>
             <div class="login-input">
                 <input id="work-password" name="password" type="password" autocomplete="current-password" required>
                 <button type="button" class="quiet login-password-toggle" data-password-toggle aria-controls="work-password" hidden>Show password</button>

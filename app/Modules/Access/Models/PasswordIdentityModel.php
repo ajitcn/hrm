@@ -88,16 +88,19 @@ final class PasswordIdentityModel extends Model
         $this->db->table($tables['remember_tokens'])->where('user_id', $userId)->delete();
     }
 
-    public function replacePassword(int $userId, string $previous, string $replacement): bool
+    public function replacePassword(int $userId, string $previous, string $replacement, ?string $verifiedEmail = null): bool
     {
         // Compare the verified hash in the write so simultaneous changes cannot overwrite each other.
-        $updated = $this->db->table(config('Auth')->tables['identities'])
+        $identity = $this->db->table(config('Auth')->tables['identities'])
             ->where([
                 'user_id' => $userId,
                 'type' => Session::ID_TYPE_EMAIL_PASSWORD,
                 'secret2' => $previous,
-            ])
-            ->update(['secret2' => $replacement, 'force_reset' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
+            ]);
+        if ($verifiedEmail !== null) {
+            $identity->where('secret', $verifiedEmail);
+        }
+        $updated = $identity->update(['secret2' => $replacement, 'force_reset' => 0, 'updated_at' => gmdate('Y-m-d H:i:s')]);
 
         if (! $updated || $this->db->affectedRows() !== 1) {
             return false;

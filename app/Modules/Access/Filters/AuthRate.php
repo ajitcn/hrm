@@ -36,6 +36,15 @@ final class AuthRate implements FilterInterface
     private function check(IncomingRequest $request, string $action): int
     {
         $ip = $request->getIPAddress();
+        if ($action === 'recover') {
+            $email = $request->getPost('email');
+            $address = is_string($email) ? strtolower(trim($email)) : '';
+            return AuthLimits::reserve('recover-ip-' . $ip, 10, 15 * MINUTE)
+                ?: AuthLimits::reserve('recover-email-' . $address, 3, 15 * MINUTE);
+        }
+        if ($action === 'reset') {
+            return AuthLimits::reserve('reset-ip-' . $ip, 15, 10 * MINUTE);
+        }
         if ($action === 'email' || $action === 'password') {
             return AuthLimits::burst($action . '-' . auth()->id(), 6);
         }

@@ -5,6 +5,10 @@ use CodeIgniter\Router\RouteCollection;
 /** @var RouteCollection $routes */
 $routes->get('login', '\App\Modules\Access\Controllers\SignIn::loginView', ['as' => 'login']);
 $routes->post('login', '\App\Modules\Access\Controllers\SignIn::loginAction', ['filter' => 'auth-rate:login']);
+$routes->get('forgot-password', '\App\Modules\Access\Controllers\PasswordRecoveryController::index');
+$routes->post('forgot-password', '\App\Modules\Access\Controllers\PasswordRecoveryController::send', ['filter' => 'auth-rate:recover']);
+$routes->get('reset-password', '\App\Modules\Access\Controllers\PasswordRecoveryController::reset');
+$routes->post('reset-password', '\App\Modules\Access\Controllers\PasswordRecoveryController::complete', ['filter' => 'auth-rate:reset']);
 $routes->post('logout', '\App\Modules\Access\Controllers\SignIn::logoutAction', ['filter' => 'session']);
 $routes->get('account/email', '\App\Modules\Access\Controllers\EmailController::index', ['filter' => 'session']);
 $routes->post('account/email', '\App\Modules\Access\Controllers\EmailController::update', ['filter' => ['session', 'auth-rate:email']]);

@@ -19,6 +19,7 @@ php tests/route-audit.php
 php tests/production-controls.php
 php tests/admin-smoke.php
 php tests/admin-smoke.php --monthly-login
+php tests/admin-smoke.php --password-recovery
 php tests/planner-availability.php
 node tests/employee-form.mjs
 node tests/employee-location-address-smoke.mjs

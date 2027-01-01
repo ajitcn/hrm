@@ -36,7 +36,8 @@ final class MonthlyLogin
     // This cookie only satisfies the email step. It cannot identify a user or restore a session.
     public static function emailVerified(User $user): bool
     {
-        $value = service('request')->getCookie(self::VERIFIED_COOKIE);
+        // CI prefixes outgoing cookies, but IncomingRequest reads the literal browser name.
+        $value = service('request')->getCookie(config('Cookie')->prefix . self::VERIFIED_COOKIE);
         if (! is_string($value) || ! preg_match('/\A([a-f0-9]{32})\.([a-f0-9]{64})\z/', $value, $parts)) {
             return false;
         }

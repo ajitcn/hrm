@@ -159,6 +159,32 @@ $monthlyReset([MonthlyLogin::VERIFIED_COOKIE => str_repeat('0', 32) . substr($pr
 check($challenge->appliesTo($monthlyAdmin), 'Modified email proof is rejected');
 $monthlyReset($proofCookies);
 check(! $challenge->appliesTo($monthlyAdmin), 'Original proof is accepted');
+$originalPrefix = config('Cookie')->prefix;
+config('Cookie')->prefix = 'nr_';
+$originalDefaults = CodeIgniter\Cookie\Cookie::setDefaults(config('Cookie'));
+try {
+    check($challenge->appliesTo($monthlyAdmin), 'A prefixed application ignores an unprefixed proof');
+    $prefixedProof = ['nr_' . MonthlyLogin::VERIFIED_COOKIE => $proof->getValue()];
+    $monthlyReset($prefixedProof);
+    $request->setGlobal('post', $monthlyPost + ['remember_month' => '1']);
+    $prefixedLogin = $monthlyLogin->loginAction();
+    $persistent = $prefixedLogin->getCookie(MonthlyLogin::COOKIE);
+    check(auth()->loggedIn() && $persistent?->getPrefixedName() === 'nr_hrm_month',
+        'A prefixed verification cookie satisfies the email step after logout');
+    $monthlyReset($prefixedProof + [$persistent->getPrefixedName() => $persistent->getValue()]);
+    $request->setMethod('GET');
+    $monthlyFilter->before($request);
+    $rotated = service('response')->getCookie(MonthlyLogin::COOKIE);
+    check((int) auth()->id() === $monthlyUser && $rotated?->getPrefixedName() === 'nr_hrm_month'
+        && $rotated->getValue() !== $persistent->getValue(), 'A prefixed remember cookie restores and rotates after session expiry');
+    $request->setMethod('POST');
+    $monthlyLogin->logoutAction();
+    check(! MonthlyLogin::restore($rotated->getValue(), $prefixedLogin), 'Signing out revokes the prefixed remember token');
+} finally {
+    config('Cookie')->prefix = $originalPrefix;
+    CodeIgniter\Cookie\Cookie::setDefaults($originalDefaults);
+    $monthlyReset($proofCookies);
+}
 $changedAdmin = clone $monthlyAdmin;
 $changedAdmin->setEmail('changed-monthly@example.test');
 check($challenge->appliesTo($changedAdmin), 'Login email changes require a fresh code');

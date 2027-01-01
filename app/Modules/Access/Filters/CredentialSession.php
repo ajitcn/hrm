@@ -17,7 +17,7 @@ final class CredentialSession implements FilterInterface
     {
         if (! session(config('Auth')->sessionConfig['field'])) {
             if ($request instanceof IncomingRequest && $request->is('get')) {
-                $cookie = $request->getCookie(MonthlyLogin::COOKIE);
+                $cookie = $request->getCookie(config('Cookie')->prefix . MonthlyLogin::COOKIE);
                 if (is_string($cookie)) {
                     // A concurrent GET may already have rotated this cookie. A failed
                     // restore must not clear the replacement sent by the winning request.

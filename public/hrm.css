@@ -422,6 +422,9 @@ dd { margin: 0 0 12px; font-weight: 630; }
 .login-form .login-remember input { width: 17px; height: 17px; min-height: 0; flex: none; margin: 2px 0 0; cursor: pointer; }
 .login-remember small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; }
 .login-submit { min-height: 46px; margin-top: 3px; }
+.login-password-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.login-password-heading a { color: var(--accent); font-size: .84rem; font-weight: 600; text-decoration: none; }
+.login-password-heading a:hover { text-decoration: underline; }
 .login-invitation { margin-top: 15px; padding-top: 5px; border-top: 1px solid var(--line); }
 .login-invitation a {
     display: flex;

@@ -97,6 +97,12 @@ Organization Admins verify their email once per browser each calendar month in p
 
 Verification codes expire after five minutes and can be used once. Configure an HTTPS base URL, working SMTP sender and a stable `encryption.key` of at least 32 random bytes before production sign-in. Local development uses password sign-in. Run `php tests/admin-smoke.php` with SQLite3 enabled to verify the administration workflow in memory. This test is separate from the MySQL development database.
 
+### Forgot password
+
+Select **Forgot password?** on the sign-in page and enter your sign-in email. Use the eight-digit code in the same browser or installed app within ten minutes. If you request another code there, use the newest one. After choosing a new password, sign in normally. Other sessions will require a fresh sign-in, including devices with Remember me enabled.
+
+Recovery uses the server's CodeIgniter SMTP configuration (`email.protocol = smtp`, SMTP host, port, encryption, credentials and sender). The separate invitation and announcement profile does not control password recovery. No new database table or scheduled job is required.
+
 ## Project documentation
 
 In the Employee directory, open the employee’s three-dot menu for five shortcuts based on the record and your permissions. The last item, **More actions**, opens the full employee page, as does selecting the employee’s name. The summary shows the home branch, reporting manager, joining date, length of service and status. Tabs cover employment, personal details, attendance assignments, additional work branches and account setup. Authorized staff also see document expiry totals and the effective salary structure. Use the action menu to open the underlying documents, payroll and private records. Onboarding records use the same page for invitations and setup.

@@ -16,6 +16,7 @@ require $paths->systemDirectory . '/Boot.php';
 CodeIgniter\Boot::bootConsole($paths);
 
 $public = [
+    'GET forgot-password', 'POST forgot-password', 'GET reset-password', 'POST reset-password',
     'GET login', 'GET invitation', 'GET auth/a/show',
     'POST login', 'POST invitation', 'POST auth/a/handle', 'POST auth/a/verify',
     'POST billing/webhooks/stripe',
@@ -23,6 +24,8 @@ $public = [
 $routes = service('routes')->loadRoutes();
 foreach ([
     'POST login' => 'login',
+    'POST forgot-password' => 'recover',
+    'POST reset-password' => 'reset',
     'POST invitation' => 'invite',
     'GET auth/a/show' => 'show',
     'POST auth/a/handle' => 'send',

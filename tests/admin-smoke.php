@@ -76,12 +76,16 @@ if ($mysql) {
 }
 config('Encryption')->key = random_bytes(32);
 $users = auth()->getProvider();
-if (in_array('--monthly-login', $argv, true)) {
+if (in_array('--monthly-login', $argv, true) || in_array('--password-recovery', $argv, true)) {
     service('session');
     session_start();
     $request = Config\Services::incomingrequest(null, false);
     Config\Services::injectMock('request', $request);
     $formFilter = new App\Filters\AjaxFormResponse();
+    if (in_array('--password-recovery', $argv, true)) {
+        require __DIR__ . '/password-recovery-smoke.php';
+        exit(0);
+    }
     require __DIR__ . '/monthly-login-smoke.php';
     exit(0);
 }

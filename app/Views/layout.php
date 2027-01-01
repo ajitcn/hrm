@@ -1,4 +1,6 @@
 <?php
+use App\Services\WebRelease;
+
 $signedIn = auth()->loggedIn();
 $user = $signedIn ? auth()->user() : null;
 $platform = \App\Modules\Access\Services\AdminAccess::platform($user);
@@ -26,19 +28,27 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= esc($title) ?> | New Roots HRM</title>
+    <title><?= esc($title) ?> | New Roots MyHr</title>
+    <meta name="theme-color" content="#103a37">
+    <meta name="apple-mobile-web-app-title" content="NR MYHR">
+    <meta name="hrm-release" content="<?= esc(WebRelease::version(), 'attr') ?>">
+    <link rel="manifest" href="<?= esc(base_url('manifest.webmanifest'), 'attr') ?>">
+    <link rel="apple-touch-icon" href="<?= esc(WebRelease::url('icons/apple-touch-icon.png'), 'attr') ?>">
     <meta name="hrm-csrf-field" content="<?= esc(csrf_token(), 'attr') ?>">
     <meta name="hrm-csrf-token" content="<?= esc(csrf_hash(), 'attr') ?>">
     <meta name="hrm-sign-in-url" content="<?= esc(site_url('login'), 'attr') ?>">
-    <link rel="icon" type="image/png" href="<?= esc(base_url('images/logo.png'), 'attr') ?>">
+    <link rel="icon" type="image/png" href="<?= esc(WebRelease::url('icons/icon-192.png'), 'attr') ?>">
     <?= view('components/theme_script', [], ['saveData' => false]) ?>
-    <link rel="stylesheet" href="<?= esc(base_url('hrm.css') . '?v=293', 'attr') ?>">
+    <link rel="stylesheet" href="<?= esc(WebRelease::url('hrm.css'), 'attr') ?>">
     <meta name="hrm-editor-close" content="<?= esc(lang('Workspace.close'), 'attr') ?>">
     <meta name="hrm-form-feedback" content="<?= esc(json_encode(lang('Workspace.formFeedback'), JSON_THROW_ON_ERROR), 'attr') ?>">
-    <script type="module" src="<?= esc(base_url('hrm-forms.js') . '?v=101', 'attr') ?>"></script>
+    <script type="importmap"><?= WebRelease::importMap() ?></script>
+    <script defer src="<?= esc(WebRelease::url('hrm-pwa.js'), 'attr') ?>"></script>
+    <script type="module" src="<?= esc(WebRelease::url('hrm-forms.js'), 'attr') ?>"></script>
 </head>
 <body class="<?= $signedIn ? 'app-page' : 'auth-page' ?>">
     <a class="skip-link" href="#main-content"><?= esc(lang('Workspace.skip')) ?></a>
+    <?= view('components/pwa_status', [], ['saveData' => false]) ?>
     <div class="<?= $signedIn ? 'app-frame' : 'guest-frame' ?>" data-hrm-shell<?php if ($workspace !== null): ?>
         data-record-view-key="<?= esc('hrm-record-view:' . base_url() . ':' . $user->id, 'attr') ?>"
         data-workspace-scope="<?= esc($workspace['scope'], 'attr') ?>"
@@ -81,6 +91,7 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
                         <summary aria-label="<?= esc(lang('Workspace.account'), 'attr') ?>"><span class="avatar" aria-hidden="true"><?= esc(mb_strtoupper(mb_substr($accountName, 0, 1))) ?></span><span class="account-label"><?= esc($platform ? 'Super Admin' : lang('Workspace.account')) ?></span></summary>
                         <div class="account-panel">
                             <p><?= esc($accountName) ?></p>
+                            <?= view('components/pwa_actions', [], ['saveData' => false]) ?>
                             <a class="button quiet" href="<?= esc(site_url('account/email'), 'attr') ?>">
                                 <?= view('components/icon', ['icon' => 'mail']) ?> Change email
                             </a>

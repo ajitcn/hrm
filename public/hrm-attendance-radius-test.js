@@ -1,4 +1,4 @@
-import { googlePin } from './hrm-attendance-google-pin.js?v=2';
+import { googlePin } from './hrm-attendance-google-pin.js';
 
 export function connectAttendanceRadiusTest(editor, runTest, signal) {
     const form = editor.closest('form');

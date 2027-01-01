@@ -1,5 +1,5 @@
-import { datePickerValue } from './hrm-date-picker.js?v=3';
-import { professionalTax } from './hrm-pt.js?v=1';
+import { datePickerValue } from './hrm-date-picker.js';
+import { professionalTax } from './hrm-pt.js';
 
 export function initializeStatutoryPolicy(form, signal) {
     const field = name => form.elements.namedItem(name);

@@ -414,3 +414,12 @@ A synthetic MariaDB dump was restored to an empty schema. The restored migration
 ### Payroll draft removal
 
 Apply AddPayrollDraftRemoval before enabling removal. Use synthetic data and verify that a company-wide payroll attendance reviewer can remove an unlocked draft from its detail or worksheet menu. Require a reason, reject changed worksheet versions and deny other organizations and payroll readers. Replay the AJAX request and check for one audit event. Verify the old link is unavailable, a fresh capture gets a higher revision and no salary or attendance sources change. Test a previously locked worksheet after reopening and a month with a pending or published payslip. Both must remain protected. Keep removal metadata in place during upgrades. Older code that ignores it must not serve payroll.
+
+## Installed application
+
+Run `php tools/build-pwa.php --check` and `node tests/pwa.mjs`. On an isolated HTTPS staging build with synthetic accounts, check the following.
+
+1. Verify the manifest, standalone launch, icon and workspace redirect on Android Chrome, iPhone Safari and desktop. Confirm the sign-in and account menus offer installation in a browser and hide that option in standalone mode.
+2. Verify the monthly email challenge, optional remembered sign-in, explicit sign-out and session expiry. Confirm a different account cannot see earlier records.
+3. Disconnect, open a nested workspace URL and verify the generic connection screen. Reconnect and retry. Check that only the connection screen and icon appear in the worker's cache. Confirm offline Tap In, Tap Out and other writes do not replay on reconnection.
+4. With an unsaved form open, deploy a second build. Check for an update, choose Later, then check manually and cancel the refresh. Confirm the form remains intact. Complete the form, update and verify the new version loads, including nested modules. Confirm the previous worker cache is removed without clearing cookies.

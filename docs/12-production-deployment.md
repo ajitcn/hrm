@@ -1,6 +1,15 @@
 # Production deployment plan
 
-**Status — hold pending evidence.** This is a proposed runbook for New Roots HRM. No target environment, launch window, recovery objectives or owner approvals are assumed. Prepare a production-mode staging deployment first. Keep production closed until the release lead records a go decision. Real payroll and external sends require separate authorization.
+**Status — hold pending evidence.** This is a proposed runbook for New Roots HRM. The production URL is specified below. No launch window, recovery objectives or owner approvals are assumed. Prepare a production-mode staging deployment first. Keep production closed until the release lead records a go decision. Real payroll and external sends require separate authorization.
+
+## New Roots MyHr PWA
+
+- The target is `https://myhr.newrootsapps.com/` with the web root set to `public/`. Set the production `app.baseURL` to that exact URL with the trailing slash. Use a valid certificate and the existing HTTPS redirect. Relative manifest paths keep staging installations on their own origin. Use a dedicated origin for each environment.
+- Build in a clean workspace. The Composer install and update hooks run `php tools/build-pwa.php`. Run it explicitly after the last application or asset change if using manual uploads or skipping Composer scripts. Run `php tools/build-pwa.php --check` and `node tests/pwa.mjs` before promotion. The release ID covers application PHP, the dependency lockfile and deployable static assets. No database migration is needed for the PWA. The four generated icons ship with the application. Only rebuilding them from the original wordmark requires PHP GD and `php tools/build-pwa.php --icons`.
+- Publish the application, icons, manifest, worker, release JSON and static assets together. Preserve query strings in asset cache keys. Serve `sw.js` as JavaScript, `manifest.webmanifest` as `application/manifest+json`, and `hrm-release.json` as JSON, directly without authentication or redirects. Revalidate those files and `offline.html` on every request. Apache rules are included in `public/.htaccess`. Configure equivalent rules on other servers and proxies. If enforcing a script policy, authorize the generated import map with a matching hash or nonce and allow same-origin scripts, manifest and worker. Check the browser console for blocked imports.
+- Only the public connection screen and its icon are stored in the worker cache. Never cache private HTML, API responses or documents at the proxy. Existing tabs may run earlier JavaScript until users refresh. Keep backend changes compatible during rollout and enforce security decisions on the server.
+- Verify installation on Android Chrome, iPhone Safari and desktop using the [PWA checks](05-delivery-testing.md#installed-application). Test HTTPS staging and an upgrade before production. Existing launch gates still apply.
+- Roll back the application, assets and release marker together. For a rollback to a pre-PWA version, keep a worker available at the same URL that removes only this app's cache prefix and unregisters itself. Removing the worker file alone does not immediately remove prior registrations. Preserve authentication cookies and unrelated site storage.
 
 ## 1. Decide who can authorize launch
 

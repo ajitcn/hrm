@@ -1,6 +1,6 @@
-import { initializeEmploymentFields, reviewField } from './hrm-employee-form.js?v=1';
-import { datePickerValue, formatPickerValue } from './hrm-date-picker.js?v=4';
-import { initializeStatutoryPolicy } from './hrm-statutory.js?v=2';
+import { initializeEmploymentFields, reviewField } from './hrm-employee-form.js';
+import { datePickerValue, formatPickerValue } from './hrm-date-picker.js';
+import { initializeStatutoryPolicy } from './hrm-statutory.js';
 
 const recordViewCache = new Map();
 const actionDisclosureSelector = 'details:is([data-action-popup], [data-employee-actions])';

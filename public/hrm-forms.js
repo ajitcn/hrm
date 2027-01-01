@@ -1,8 +1,8 @@
-import { initializeWorkspace, initializePayRules } from './hrm.js?v=74';
-import { initializeDatePickers } from './hrm-date-picker.js?v=4';
-import { attachAttendanceLocation } from './hrm-attendance-location.js?v=4';
-import { initializeOrganizationSettings } from './hrm-organization-settings.js?v=3';
-import { initializePerformance } from './hrm-performance.js?v=4';
+import { initializeWorkspace, initializePayRules } from './hrm.js';
+import { initializeDatePickers } from './hrm-date-picker.js';
+import { attachAttendanceLocation } from './hrm-attendance-location.js';
+import { initializeOrganizationSettings } from './hrm-organization-settings.js';
+import { initializePerformance } from './hrm-performance.js';
 
 const shellSelector = '[data-hrm-shell]';
 const tokenField = document.querySelector('meta[name="hrm-csrf-field"]').content;
@@ -110,7 +110,7 @@ function mountWorkspace(hash = location.hash) {
 async function mountLocationTools(signal) {
     try {
         const [maps, pins, radius] = await Promise.all([
-            import('./hrm-attendance-map.js?v=28'),
+            import('./hrm-attendance-map.js'),
             import('./hrm-attendance-pin-links.js'),
             import('./hrm-attendance-radius-test.js'),
         ]);

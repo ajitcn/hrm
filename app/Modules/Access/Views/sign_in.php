@@ -1,7 +1,7 @@
 <?= $this->extend('App\Modules\Access\Views\auth_shell') ?>
 <?= $this->section('title') ?><?= esc(workspace_text('Sign in')) ?><?= $this->endSection() ?>
 <?= $this->section('auth_brand') ?>
-    <header class="login-brand" aria-label="New Roots HRM">
+    <header class="login-brand" aria-label="New Roots MyHr">
         <?= view('components/brand_art', [], ['saveData' => false]) ?>
     </header>
 <?= $this->endSection() ?>
@@ -40,6 +40,7 @@
             <?= esc(workspace_text('Sign in')) ?>
         </button>
     <?= form_close() ?>
+    <?= view('components/pwa_actions', [], ['saveData' => false]) ?>
     <div class="login-invitation">
         <a href="<?= esc(site_url('invitation'), 'attr') ?>">
             Accept an invitation

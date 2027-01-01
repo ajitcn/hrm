@@ -25,6 +25,8 @@ node tests/employee-location-address-smoke.mjs
 node tests/payroll-editor.mjs
 node tests/smtp-presets.mjs
 node tests/statutory-presets.mjs
+php tools/build-pwa.php --check
+node tests/pwa.mjs
 ```
 
 Use `--monthly-login` for just the monthly sign-in checks. The full suite includes these checks too.

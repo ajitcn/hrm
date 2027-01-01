@@ -1,6 +1,6 @@
-import { createGoogleAttendanceMap } from './hrm-attendance-google-map.js?v=4';
-import { googleAddressLink, googlePin, googleShareLink, mapPinInput } from './hrm-attendance-google-pin.js?v=2';
-import { encodePlusCode, parsePlusCode, plusCodeCentre } from './hrm-attendance-plus-code.js?v=2';
+import { createGoogleAttendanceMap } from './hrm-attendance-google-map.js';
+import { googleAddressLink, googlePin, googleShareLink, mapPinInput } from './hrm-attendance-google-pin.js';
+import { encodePlusCode, parsePlusCode, plusCodeCentre } from './hrm-attendance-plus-code.js';
 
 let leafletLoad;
 

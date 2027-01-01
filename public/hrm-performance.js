@@ -1,4 +1,4 @@
-import { datePickerValue } from './hrm-date-picker.js?v=3';
+import { datePickerValue } from './hrm-date-picker.js';
 
 function basisPoints(input) {
     const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(input);

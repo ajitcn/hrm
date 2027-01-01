@@ -1,6 +1,6 @@
-import { createGoogleAddressLookup } from './hrm-attendance-google-map.js?v=4';
-import { googleAddressLink } from './hrm-attendance-google-pin.js?v=2';
-import { encodePlusCode } from './hrm-attendance-plus-code.js?v=2';
+import { createGoogleAddressLookup } from './hrm-attendance-google-map.js';
+import { googleAddressLink } from './hrm-attendance-google-pin.js';
+import { encodePlusCode } from './hrm-attendance-plus-code.js';
 
 function savedPin(editor) {
     const form = editor?.querySelector('form');

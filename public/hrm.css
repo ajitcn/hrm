@@ -7775,3 +7775,18 @@ a.holiday-month-entry:hover { text-decoration: underline; }
     .pay-days-tabs a[aria-current] { background: light-dark(#e4f4f1, #19443e); }
     .pay-days-tabs a:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
+
+/* Installation and release controls stay outside the business forms. */
+.pwa-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .25rem; margin-block: .65rem; }
+.pwa-actions button { min-height: 44px; font-size: .84rem; padding: .5rem .65rem; }
+.sign-in .pwa-actions button { width: auto; }
+.pwa-notices { position: fixed; bottom: max(1rem, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(32rem, 94vw); z-index: 1200; pointer-events: none; }
+.pwa-notice, .pwa-guide { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 6px 30px #103a3726; }
+.pwa-notice { display: flex; gap: .65rem; flex-wrap: wrap; align-items: center; padding: .9rem 1rem; font-size: .9rem; pointer-events: auto; margin-top: .4rem; }
+.pwa-notice span { flex: 1 1 13rem; }
+.pwa-notice strong { display: block; }
+.pwa-notice button { min-height: 44px; }
+[data-pwa-offline] { background: var(--brand-dark); color: white; }
+.pwa-guide { width: min(25rem, 92vw); padding: 1.4rem; }
+.pwa-guide p { margin-block: 1rem; line-height: 1.6; }
+.pwa-guide::backdrop { background: #10252480; }

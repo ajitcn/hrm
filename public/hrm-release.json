@@ -1,0 +1,22 @@
+{
+    "version": "d567c839ee8c7aa8b9de3151",
+    "modules": [
+        "hrm-attendance-google-map.js",
+        "hrm-attendance-google-pin.js",
+        "hrm-attendance-location.js",
+        "hrm-attendance-map.js",
+        "hrm-attendance-pin-links.js",
+        "hrm-attendance-plus-code.js",
+        "hrm-attendance-radius-test.js",
+        "hrm-date-picker.js",
+        "hrm-employee-form.js",
+        "hrm-forms.js",
+        "hrm-organization-settings.js",
+        "hrm-performance.js",
+        "hrm-pt.js",
+        "hrm-pwa.js",
+        "hrm-statutory.js",
+        "hrm-theme.js",
+        "hrm.js"
+    ]
+}

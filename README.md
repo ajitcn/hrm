@@ -2,6 +2,16 @@
 
 The application includes the Super Admin workspace and employee self-service sign-in, Tap In/Tap Out, work summaries and recent sessions.
 
+## Install New Roots MyHr
+
+Open [New Roots MyHr](https://myhr.newrootsapps.com/) over HTTPS after deployment. Select **Install app** on the sign-in screen or in the account menu. On iPhone or iPad, open Safari, tap **Share**, then **Add to Home Screen**. The installed app opens at the normal workspace entry point. A separate browser or installed app may require its own sign-in and verification.
+
+The app requires an internet connection. It never queues attendance or other changes for later submission. After a connection failure, check the saved record before trying again. Push notifications are disabled.
+
+The app checks for a new release when opened, when returning to the foreground or reconnecting, and every 15 minutes while visible. Choose **Check for updates** to check manually. Save work before **Update now**. **Later** leaves the current page intact.
+
+Composer install and update scripts generate the release marker. For a manual deployment, run `php tools/build-pwa.php` after editing code and include the updated `public/hrm-release.json` with the same build. See [production deployment](docs/12-production-deployment.md#new-roots-myhr-pwa).
+
 ## Monthly payroll
 
 **Process Payroll → Attendance** checks each authorized branch against live attendance and pending leave in its local time zone. After the month ends, a clean branch is **Ready for payroll** without manual sign-off or a scheduled job. Resolve exceptions and reload to see the updated status. A deliberately reopened review stays on hold until recorded again. No recorded activity is flagged separately and never establishes unpaid absence. Payable-day checks and final payroll approvals remain in place.

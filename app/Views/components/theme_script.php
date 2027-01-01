@@ -1,1 +1,1 @@
-<script src="<?= esc(base_url('hrm-theme.js') . '?v=3', 'attr') ?>"></script>
+<script src="<?= esc(\App\Services\WebRelease::url('hrm-theme.js'), 'attr') ?>"></script>

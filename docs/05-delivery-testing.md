@@ -417,6 +417,8 @@ Apply AddPayrollDraftRemoval before enabling removal. Use synthetic data and ver
 
 ## Installed application
 
+At 320, 390 and 768 CSS pixels, open the workspace menu in light and dark mode. Verify the current link is visible, the drawer occupies at most 80% of the viewport, and scrolling a long menu leaves the header and background in place. Test close, backdrop tap, Escape, swipe left and link selection. Confirm focus returns to the menu button on dismissal. Check that the drawer still opens after an AJAX save. Resize through 850 pixels with the menu open and verify that the desktop rail works and the page scrolls.
+
 Run `php tools/build-pwa.php --check` and `node tests/pwa.mjs`. On an isolated HTTPS staging build with synthetic accounts, check the following.
 
 1. Verify the manifest, standalone launch, icon and workspace redirect on Android Chrome, iPhone Safari and desktop. Confirm the sign-in and account menus offer installation in a browser and hide that option in standalone mode.

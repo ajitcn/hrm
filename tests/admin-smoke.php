@@ -1557,6 +1557,11 @@ auth('session')->login($staff);
 $employeeDashboard = new App\Modules\Attendance\Controllers\EmployeeDashboardController();
 $employeeDashboard->initController($request, service('response', null, false), service('logger'));
 $selfService = $employeeDashboard->index();
+check(substr_count($selfService->getBody(), 'class="mobile-drawer"') === 1
+    && str_contains($selfService->getBody(), 'data-drawer-close')
+    && str_contains($selfService->getBody(), 'aria-label="Mobile workspace modules"')
+    && substr_count($selfService->getBody(), 'class="module-nav"') === 2,
+    'Employee workspace retains the desktop rail and a single mobile navigation disclosure for drawer enhancement');
 check($selfService->getStatusCode() === 200 && str_contains($selfService->getBody(), 'My attendance')
     && str_contains($selfService->getBody(), 'No upcoming leave') && str_contains($selfService->getBody(), 'Quick links')
     && str_contains($selfService->getHeaderLine('Cache-Control'), 'no-store'),

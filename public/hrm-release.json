@@ -1,5 +1,5 @@
 {
-    "version": "d567c839ee8c7aa8b9de3151",
+    "version": "b64eca210ac5708442264fa0",
     "modules": [
         "hrm-attendance-google-map.js",
         "hrm-attendance-google-pin.js",

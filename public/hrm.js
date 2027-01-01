@@ -177,6 +177,50 @@ function initializeRolePermissionPicker(form, signal) {
     updateSelection();
 }
 
+function initializeMobileDrawer(menu, signal) {
+    const drawer = menu.querySelector('.mobile-drawer');
+    if (!drawer?.showModal) return;
+
+    // Keep the ordinary disclosure usable without JS. Reuse its authorized links on each AJAX mount.
+    const nav = menu.querySelector('.module-nav');
+    if (nav.parentElement !== drawer) drawer.append(nav);
+    const trigger = menu.querySelector('summary');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    const desktop = matchMedia('(min-width: 850px)');
+    const close = () => {
+        drawer.close();
+        menu.open = false;
+    };
+    menu.addEventListener('toggle', () => {
+        if (!menu.open || desktop.matches) return close();
+        if (!drawer.open) drawer.showModal();
+        revealActiveNavigation(nav);
+    }, { signal });
+    drawer.addEventListener('close', () => {
+        if (drawer.open) return;
+        menu.open = false;
+        if (!desktop.matches) trigger.focus({ preventScroll: true });
+    }, { signal });
+    desktop.addEventListener('change', close, { signal });
+    drawer.addEventListener('click', event => {
+        const outside = event.target === drawer && event.clientX >= drawer.getBoundingClientRect().right;
+        if (outside || event.target.closest('[data-drawer-close], a[href]')) close();
+    }, { signal });
+
+    // Only deliberate horizontal swipes dismiss the drawer. Vertical list scrolling stays native.
+    let start;
+    drawer.addEventListener('touchstart', event => {
+        start = event.touches.length === 1 ? event.touches[0] : null;
+    }, { passive: true, signal });
+    drawer.addEventListener('touchend', event => {
+        if (!start) return;
+        const end = event.changedTouches[0];
+        const distance = start.clientX - end.clientX;
+        if (distance > 64 && distance > Math.abs(end.clientY - start.clientY) * 2) close();
+        start = null;
+    }, { passive: true, signal });
+}
+
 function revealActiveNavigation(scroller) {
     const nav = scroller?.querySelector('.workspace-nav');
     if (!nav || !scroller.clientHeight) return;
@@ -820,6 +864,7 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
             if (event.key !== 'Escape') return;
             const group = event.target.closest('.org-menu-group[open]');
             if (!group) return;
+            event.preventDefault();
             event.stopPropagation();
             group.open = false;
             group.querySelector('summary').focus();
@@ -899,15 +944,16 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
     }
 
     for (const menu of menus) {
+        if (menu.matches('.mobile-nav')) initializeMobileDrawer(menu, signal);
         menu.addEventListener('toggle', () => {
             if (!menu.open) return;
             for (const other of menus) {
                 if (other !== menu) other.open = false;
             }
-            if (menu.matches('.mobile-nav')) revealActiveNavigation(menu.querySelector('.module-nav'));
         }, { signal });
         menu.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && menu.open) {
+                if (event.target.closest('.mobile-drawer')) return; // Native dialog cancellation restores focus.
                 menu.open = false;
                 menu.querySelector('summary').focus();
             }

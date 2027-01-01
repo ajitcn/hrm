@@ -70,6 +70,15 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
                     <button class="rail-toggle" type="button" aria-label="Collapse sidebar" aria-controls="desktop-sidebar" aria-expanded="true" title="Collapse sidebar"><?= view('components/icon', ['icon' => 'menu']) ?></button>
                     <details class="mobile-nav">
                         <summary><?= view('components/icon', ['icon' => 'menu']) ?><span class="menu-open-label"><?= esc(lang('Workspace.menu')) ?></span><span class="menu-close-label"><?= esc(lang('Workspace.closeMenu')) ?></span></summary>
+                        <dialog class="mobile-drawer" aria-label="<?= esc(lang('Workspace.menu'), 'attr') ?>">
+                            <div class="mobile-drawer-head">
+                                <img src="<?= esc(WebRelease::url('icons/icon-192.png'), 'attr') ?>" width="36" height="36" alt="">
+                                <strong>New Roots MyHr</strong>
+                                <button type="button" class="quiet" data-drawer-close aria-label="<?= esc(lang('Workspace.closeMenu'), 'attr') ?>">
+                                    <?= view('components/icon', ['icon' => 'close']) ?>
+                                </button>
+                            </div>
+                        </dialog>
                         <nav class="module-nav" aria-label="Mobile workspace modules">
                             <?= $workspaceMenu ?>
                         </nav>

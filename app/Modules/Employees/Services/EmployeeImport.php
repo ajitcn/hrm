@@ -55,9 +55,9 @@ final class EmployeeImport
                 $locations[mb_strtolower(trim($site['name']))][] = (int) $site['id'];
             }
         }
-        $departments = [];
-        foreach ($organizations->catalog($scope, 'department') as $department) {
-            $departments[mb_strtolower(trim($department['name']))][] = $department;
+        $designations = [];
+        foreach ($organizations->catalog($scope, 'designation') as $designation) {
+            $designations[mb_strtolower(trim($designation['name']))][] = $designation;
         }
         $contacts = new EmployeeContacts($this->db, $scope);
         $numbers = new EmployeeNumber($this->db);
@@ -75,15 +75,15 @@ final class EmployeeImport
             $errors = [];
             $input = $this->directoryInput($row, $organization, $locations, $types, $errors);
             $role = trim($row['Job Role']);
-            $departmentId = null;
+            $designationId = null;
             if ($role !== '') {
-                $matches = $departments[mb_strtolower($role)] ?? [];
+                $matches = $designations[mb_strtolower($role)] ?? [];
                 if ($matches === []) {
-                    $errors[] = 'Job Role does not match an existing department in this organization.';
+                    $errors[] = 'Job Role does not match an existing designation in this organization.';
                 } elseif (count($matches) > 1) {
-                    $errors[] = 'Job Role matches multiple departments. Check the department names.';
+                    $errors[] = 'Job Role matches multiple designations. Check the designation names.';
                 } else {
-                    $departmentId = (int) $matches[0]['id'];
+                    $designationId = (int) $matches[0]['id'];
                     $role = $matches[0]['name'];
                 }
             }
@@ -140,11 +140,11 @@ final class EmployeeImport
                 $errors[] = $error->getMessage();
             }
             if ($errors === []) {
-                $drafts[$line] = compact('name', 'email', 'profile', 'branch', 'number', 'departmentId');
+                $drafts[$line] = compact('name', 'email', 'profile', 'branch', 'number', 'designationId');
             }
             $items[$line] = [
                 'name' => $name, 'email' => $email, 'number' => $number, 'errors' => $errors,
-                'role' => $role, 'departmentId' => $departmentId,
+                'role' => $role, 'designationId' => $designationId,
                 'branch' => $sites[$branch]['name'] ?? $row['Location'],
                 'start' => $start, 'type' => $input['employment_type'] ?? '',
                 'reference' => $input['import_reference'] ?? [], 'company' => $row['Company'] ?? '',
@@ -177,13 +177,13 @@ final class EmployeeImport
                 $profile = $draft['profile'];
                 try {
                     $id = $model->insert($scope + [
-                        'branch_id' => $branch, 'name' => $draft['name'], 'department_id' => $draft['departmentId'],
+                        'branch_id' => $branch, 'name' => $draft['name'], 'designation_id' => $draft['designationId'],
                         'email' => $draft['email'], 'onboarding_profile' => json_encode($profile, JSON_THROW_ON_ERROR),
                         'opening_leave_snapshot' => $openingSnapshot,
                     ] + $defaults->assignments($scope, $review['sites'][$branch], $profile['start_date']));
                     $numbers->save($admin, $actor, $scope + ['branch_id' => $branch], (int) $id, true, $draft['number'], imported: true);
                     $admin->record($actor, 'employee_onboarding.imported', (int) $id, $scope + ['branch_id' => $branch], null,
-                        ['source' => 'xlsx', 'department_id' => $draft['departmentId'], 'opening_leave_units' => $opening['units']]);
+                        ['source' => 'xlsx', 'designation_id' => $draft['designationId'], 'opening_leave_units' => $opening['units']]);
                 } catch (DomainException $error) {
                     throw new DomainException("Row $line: " . $error->getMessage());
                 } catch (\CodeIgniter\Database\Exceptions\DatabaseException) {

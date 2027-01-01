@@ -36,7 +36,7 @@
     </div>
     <p>Review up to 250 employees per .xlsx file (1 MB) before importing.</p>
     <p>Column A (Employee Id) sets the employee number without adding a prefix. Leave it blank for automatic numbering. Format IDs as text in Excel to keep leading zeros.</p>
-    <p>Column K (Job Role) must match an existing department name in this organization. Leave it blank to keep the department unassigned.</p>
+    <p>Column K (Job Role) must match an existing designation name in this organization. Leave it blank to keep the designation unassigned.</p>
     <p>Use the first worksheet. Company must match <strong><?= esc($org['name']) ?></strong> and Location must match a branch below. Start dates can use DD-MM-YYYY, DD/Mon/YYYY or an Excel date.</p>
     <details>
         <summary>View the 15 column headings and import rules</summary>

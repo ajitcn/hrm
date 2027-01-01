@@ -14,7 +14,7 @@ final class EmployeeImportPresenter
             }
             $job = array_filter([$item['company'], $item['branch'], $item['type'], display_date($item['start'])], 'strlen');
             if ($item['role'] !== '') {
-                $job[] = ($item['departmentId'] === null ? 'Job Role · ' : 'Department · ') . $item['role'];
+                $job[] = ($item['designationId'] === null ? 'Job Role · ' : 'Designation · ') . $item['role'];
             }
             $result = $item['errors'] === []
                 ? ['badge' => 'Ready', 'tone' => 'success', 'errors' => []]

@@ -26,7 +26,7 @@ $controller = new EmployeeImportController();
 $controller->initController($upload, service('response', null, false), service('logger'));
 $write = static fn (array $rows) => writeEmployeeDirectory($upload->workbookPath, $rows);
 $first = ['AB 001', 'Test', 'M', 'One', 'Test M One', 'one@example.test', '05/Aug/2026', '', '', '',
-    '  OPERATIONS  ', 'Clinic', 'ALLOWED', '<sample>', 'Full Time'];
+    '  SUPERVISOR  ', 'Clinic', 'ALLOWED', '<sample>', 'Full Time'];
 $second = ['AB 002', 'Test', '', 'Two', 'Test Two', 'two@example.test', 46400, '', '', '', '', 'Clinic', 'Allowed', '', ''];
 $drafts = static fn () => $db->table('hr_employee_onboarding')->where($scope);
 $preview = static function () use ($upload, $controller, $company): string {
@@ -41,9 +41,9 @@ $submit = static function (string $token) use ($upload, $controller, $company): 
 };
 try {
     $before = $drafts()->countAllResults();
-    $db->table('hr_org_catalog')->insert($scope + ['kind' => 'department', 'name' => 'Operations', 'permissions' => '[]']);
-    $departmentId = (int) $db->insertID();
     $db->table('hr_org_catalog')->insert($scope + ['kind' => 'designation', 'name' => 'Supervisor', 'permissions' => '[]']);
+    $designationId = (int) $db->insertID();
+    $db->table('hr_org_catalog')->insert($scope + ['kind' => 'department', 'name' => 'Operations', 'permissions' => '[]']);
     $upload->setMethod('GET');
     $route = new CodeIgniter\Router\Router(service('routes'), $upload);
     $route->handle("organization/$company/employees/import/sample.xlsx");
@@ -67,22 +67,22 @@ try {
     $denied = new EmployeeImportController();
     $denied->initController($upload, service('response', null, false), service('logger'));
     check($denied->sample($company + 999)->getStatusCode() === 403, 'Deny downloads outside organization access');
-    $write([EmployeeWorkbook::DIRECTORY_HEADERS, array_replace($first, [10 => 'Supervisor'])]);
+    $write([EmployeeWorkbook::DIRECTORY_HEADERS, array_replace($first, [10 => 'Operations'])]);
     $html = $preview();
-    check(str_contains($html, 'Job Role does not match an existing department') && ! str_contains($html, '/import/confirm'),
-        'A designation alone cannot satisfy the department lookup');
+    check(str_contains($html, 'Job Role does not match an existing designation') && ! str_contains($html, '/import/confirm'),
+        'A department alone cannot satisfy the designation lookup');
     $admin->saveOrganization($adminId, 'company', null, [
         'tenant_id' => $tenant, 'name' => 'Other Clinic', 'country' => 'IN', 'currency' => 'INR', 'timezone' => 'Asia/Kolkata',
     ]);
     $otherCompany = $db->table('hr_companies')->where(['tenant_id' => $tenant, 'name' => 'Other Clinic'])->get()->getRow()->id;
     $db->table('hr_org_catalog')->insert(['tenant_id' => $tenant, 'company_id' => $otherCompany,
-        'kind' => 'department', 'name' => 'Supervisor', 'permissions' => '[]']);
-    check(str_contains($preview(), 'Job Role does not match an existing department'), 'Ignore another company’s department');
-    $db->table('hr_org_catalog')->insert($scope + ['kind' => 'department', 'name' => ' Operations', 'permissions' => '[]']);
+        'kind' => 'designation', 'name' => 'Operations', 'permissions' => '[]']);
+    check(str_contains($preview(), 'Job Role does not match an existing designation'), 'Ignore another company’s designation');
+    $db->table('hr_org_catalog')->insert($scope + ['kind' => 'designation', 'name' => ' Supervisor', 'permissions' => '[]']);
     $ambiguousId = (int) $db->insertID();
     $write([EmployeeWorkbook::DIRECTORY_HEADERS, $first]);
-    check(str_contains($preview(), 'Job Role matches multiple departments'), 'Normalized names must resolve uniquely');
-    $db->table('hr_org_catalog')->where($scope + ['id' => $ambiguousId])->update(['name' => 'Other Operations']);
+    check(str_contains($preview(), 'Job Role matches multiple designations'), 'Normalized names must resolve uniquely');
+    $db->table('hr_org_catalog')->where($scope + ['id' => $ambiguousId])->update(['name' => 'Other Supervisor']);
     $bad = array_replace($second, [5 => 'ONE@example.test', 6 => '31/Feb/2026', 11 => 'Different', 12 => 'Private']);
     $clean = array_replace($second, [0 => 'AB 003', 5 => 'three@example.test']);
     $write([EmployeeWorkbook::DIRECTORY_HEADERS, $clean, $first, $bad]);
@@ -110,12 +110,12 @@ try {
     check(str_contains($html, 'Import 2 drafts') && str_contains($html, '05-08-2026')
         && $drafts()->countAllResults() === $before, 'A valid preview still creates no drafts');
     $stale = session()->getTempdata('employee_directory_review')['token'];
-    check(str_contains($html, 'Department · Operations'), 'Review shows the matched department name');
-    $catalog = static fn () => $db->table('hr_org_catalog')->where($scope + ['id' => $departmentId]);
+    check(str_contains($html, 'Designation · Supervisor'), 'Review shows the matched designation name');
+    $catalog = static fn () => $db->table('hr_org_catalog')->where($scope + ['id' => $designationId]);
     $catalog()->update(['name' => 'Renamed']);
     $submit($stale);
-    check($drafts()->countAllResults() === $before, 'Confirmation rechecks a renamed department');
-    $catalog()->update(['name' => 'Operations']);
+    check($drafts()->countAllResults() === $before, 'Confirmation rechecks a renamed designation');
+    $catalog()->update(['name' => 'Supervisor']);
     $preview();
     $submit($stale);
     check($drafts()->countAllResults() === $before, 'Replacing a file invalidates the old token');
@@ -124,9 +124,9 @@ try {
     $submit($token);
     $saved = $drafts()->where('email', 'one@example.test')->get()->getRowArray();
     $profile = json_decode($saved['onboarding_profile'], true);
-    check((int) $saved['department_id'] === $departmentId && $saved['manager_id'] === null && $saved['designation_id'] === null
-        && $drafts()->where('email', 'two@example.test')->get()->getRow()->department_id === null,
-        'Job Role sets only the department and a blank cell leaves it unassigned');
+    check((int) $saved['designation_id'] === $designationId && $saved['manager_id'] === null && $saved['department_id'] === null
+        && $drafts()->where('email', 'two@example.test')->get()->getRow()->designation_id === null,
+        'Job Role sets only the designation and a blank cell leaves it unassigned');
     check($drafts()->countAllResults() === $before + 2 && (int) $saved['branch_id'] === $allowed
         && $saved['name'] === 'Test M One' && $profile['start_date'] === '2026-08-05'
         && $profile['employment_type'] === 'Full-time'

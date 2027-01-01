@@ -1517,6 +1517,26 @@ auth('session')->login($previousViewer);
 $checkout = bin2hex(random_bytes(16));
 $attendance->tapOut($staffRecord, $openId, $checkout, 'Checked the branch inventory', $start->modify('+1 hour'));
 $attendance->tapOut($staffRecord, $openId, $checkout, 'Checked the branch inventory', $start->modify('+2 hours'));
+$panelScope = ['tenant_id' => $staffRecord['tenant_id'], 'company_id' => $staffRecord['company_id']];
+$panelAlternatives = [];
+foreach (['department', 'designation', 'shift', 'weekly_off'] as $panelKind) {
+    $db->table('hr_org_catalog')->insert($panelScope + [
+        'kind' => $panelKind, 'name' => 'Unrelated ' . $panelKind, 'permissions' => '[]',
+    ]);
+    $panelAlternatives[] = (int) $db->insertID();
+}
+$panelModel = new App\Modules\Employees\Models\EmployeeModel($db);
+$panelAssignments = $panelModel->dashboardAssignments($panelScope + [
+    'department_id' => $department, 'designation_id' => $designation,
+    'shift_id' => $assignments['shift_id'], 'weekly_off_id' => $assignments['weekly_off_id'],
+]);
+check($panelAssignments['department']['name'] === 'Operations' && $panelAssignments['designation']['name'] === 'Supervisor'
+    && $panelAssignments['shift']['name'] === 'Example shift' && $panelAssignments['weekly_off']['name'] === 'Example weekly_off',
+    'Employee assignments use the saved ID in each category even with multiple choices');
+check($panelModel->dashboardAssignments($panelScope) === []
+    && $panelModel->dashboardAssignments($panelScope + ['department_id' => $designation, 'designation_id' => $department]) === []
+    && $panelModel->dashboardAssignments(['company_id' => $company + 999] + $panelScope + ['department_id' => $department]) === [],
+    'Missing, mismatched and cross-company assignment IDs cannot populate the employee panel');
 $daily = $attendance->dashboard($staffRecord, $start->modify('+1 hour'));
 check($daily['minutes'] === 45 && $daily['breakMinutes'] === 15 && $daily['averageMinutes'] === 45
     && $daily['recordedDays'] === 1 && count($daily['sessions'][0]['breaks']) === 1
@@ -1545,6 +1565,11 @@ $selfProfile = new App\Modules\Employees\Controllers\ProfileRequestsController()
 $selfProfile->initController($request, service('response', null, false), service('logger'));
 $selfProfileMarkup = $selfProfile->mine()->getBody();
 $selfProfileBody = html_entity_decode($selfProfileMarkup);
+foreach ([$selfService->getBody(), $selfProfileBody] as $panelHtml) {
+    check(str_contains($panelHtml, 'Operations') && str_contains($panelHtml, 'Supervisor')
+        && ! str_contains($panelHtml, 'Unrelated '), 'Dashboard and My profile show only the linked employee assignments');
+}
+$db->table('hr_org_catalog')->where($panelScope)->whereIn('id', $panelAlternatives)->delete();
 check(str_contains($selfService->getBody(), '37.50') && str_contains($selfProfileBody, 'class="record-toolbar"')
     && str_contains($selfProfileBody, 'href="#profile-request-form" data-editor-trigger')
     && $sensitive->index($company, (int) $employee['id'], 'bank')->getStatusCode() === 403,

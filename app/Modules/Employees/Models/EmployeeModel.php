@@ -88,7 +88,11 @@ final class EmployeeModel extends OrganizationScopedModel
             ->where(['tenant_id' => $employee['tenant_id'], 'company_id' => $employee['company_id']])
             ->groupStart();
         foreach (['department', 'designation', 'shift', 'weekly_off'] as $kind) {
-            $query->orWhere(['kind' => $kind, 'id' => $employee[$kind . '_id'] ?? null]);
+            // OR joins assignment pairs. Both the category and the saved ID must match.
+            $query->orGroupStart()
+                ->where('kind', $kind)
+                ->where('id', $employee[$kind . '_id'] ?? null)
+                ->groupEnd();
         }
         return array_column($query->groupEnd()->get()->getResultArray(), null, 'kind');
     }

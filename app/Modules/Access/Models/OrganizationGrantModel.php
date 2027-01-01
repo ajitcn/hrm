@@ -6,6 +6,16 @@ use CodeIgniter\Model;
 
 final class OrganizationGrantModel extends Model
 {
+    /** Login precedes workspace selection. Bind verification to the account's current admin grants. */
+    public function loginAdminGrants(int $userId): array
+    {
+        return $this->db->table('hr_access_grants g')->select('g.id, g.tenant_id, g.company_id')
+            ->join('hr_companies c', 'c.id = g.company_id AND c.tenant_id = g.tenant_id')
+            ->where(['g.user_id' => $userId, 'g.role' => 'org_admin', 'g.branch_id' => null,
+                'g.revoked_at' => null, 'c.archived_at' => null])
+            ->orderBy('g.id')->get()->getResultArray();
+    }
+
     public function isOrganizationAdmin(array $scope, int $actor): bool
     {
         return $this->db->table('hr_access_grants')->where([

@@ -16,6 +16,8 @@ Run `php tests/admin-smoke.php --monthly-login` to check the India month boundar
 
 For a browser check, sign in with **Remember me on this device**, remove only the session cookie and open two protected pages together. After both responses arrive, remove the session cookie again and reload. The renewed cookie should still restore access until the original cutoff. Sign out and confirm that reloading requires sign-in.
 
+In production mode with a synthetic Organization Admin, first verify email without Remember me. Sign out and confirm the same browser still requires a password and sends no second code. Select Remember me on this repeat sign-in and run the restoration check above. Verify that a clean browser prompts for a code. Run `php tests/admin-smoke.php --monthly-login` to check the India month boundary, credential changes, altered cookies and revoked admin access.
+
 Use the account menu → Change password in any signed-in workspace. Deployment requires one new sign-in for sessions created before credential binding. No schema change is required.
 
 Run `tests/admin-smoke.php` with SQLite3 enabled for the synthetic password and session checks. Before deployment, repeat in two browsers with a test account. Verify the current password, confirmation, password strength, error feedback and rate limit. After a successful change the initiating session stays active, the second session must sign in on its next request, and only the new password should work. Check pending MFA sessions too. The audit event `account.password_changed` must exclude passwords and hashes.

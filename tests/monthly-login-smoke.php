@@ -103,6 +103,7 @@ check($rate->before($request, ['verify']) === null, 'A replacement challenge has
 $request->setGlobal('post', ['token' => $code]);
 $verifiedLogin = $challenge->verify($request);
 check(auth()->loggedIn() && $verifiedLogin->hasCookie(MonthlyLogin::COOKIE), 'Verified credentials issue a monthly token');
+check(! $verifiedLogin->hasCookie(MonthlyLogin::VERIFIED_COOKIE), 'Non-admin logins still require email verification each time');
 $checkLimit('email', 6);
 $checkLimit('password', 6);
 Config\Services::resetSingle('throttler');
@@ -110,6 +111,70 @@ $db->table($rememberTable)->where('user_id', $monthlyUser)->update(['expires' =>
 check(! MonthlyLogin::restore($verifiedLogin->getCookie(MonthlyLogin::COOKIE)->getValue(), $verifiedLogin),
     'Expired tokens fail even when the browser still presents the cookie');
 auth()->logout();
+$db->table('hr_tenants')->insert(['name' => 'Monthly test']);
+$monthlyTenant = (int) $db->insertID();
+$db->table('hr_companies')->insert(['name' => 'Monthly test', 'tenant_id' => $monthlyTenant]);
+$monthlyCompany = (int) $db->insertID();
+$monthlyGrant = ['tenant_id' => $monthlyTenant, 'company_id' => $monthlyCompany, 'user_id' => $monthlyUser,
+    'role' => 'org_admin', 'branch_key' => 0, 'granted_at' => gmdate('Y-m-d H:i:s')];
+$db->table('hr_access_grants')->insert($monthlyGrant);
+$monthlyReset = static function (array $cookies) use ($request, $monthlyPost): void {
+    session()->remove(array_keys(session()->get()));
+    foreach (['auth', 'response', 'redirectresponse'] as $serviceName) {
+        Config\Services::resetSingle($serviceName);
+    }
+    $request->setMethod('POST')->setGlobal('cookie', $cookies)->setGlobal('post', $monthlyPost);
+};
+$monthlyReset([]);
+$firstAdminLogin = $monthlyLogin->loginAction();
+check(auth()->getAuthenticator()->isPending() && ! $firstAdminLogin->hasCookie(MonthlyLogin::VERIFIED_COOKIE),
+    'A new browser needs a code before receiving proof');
+$code = $challenge->createIdentity(auth()->getAuthenticator()->getPendingUser());
+$request->setGlobal('post', ['token' => $code]);
+$adminVerified = $challenge->verify($request);
+$proof = $adminVerified->getCookie(MonthlyLogin::VERIFIED_COOKIE);
+check(auth()->loggedIn() && $proof && $proof->isHTTPOnly() && $proof->getExpiresTimestamp() === MonthlyLogin::deadline()
+    && $db->table($rememberTable)->where('user_id', $monthlyUser)->countAllResults() === 0,
+    'Email verification without opt-in stores only the monthly email proof');
+$proofCookies = [MonthlyLogin::VERIFIED_COOKIE => $proof->getValue()];
+$monthlyReset($proofCookies);
+$request->setMethod('GET');
+$monthlyFilter->before($request);
+check(! auth()->loggedIn(), 'Email verification cannot restore a session');
+$request->setMethod('POST')->setGlobal('post', $monthlyPost + ['remember_month' => '1']);
+$adminAgain = $monthlyLogin->loginAction();
+check(auth()->loggedIn() && $adminAgain->hasCookie(MonthlyLogin::COOKIE), 'Same browser can opt in without repeating OTP');
+$monthlyReset($proofCookies + [MonthlyLogin::COOKIE => $adminAgain->getCookie(MonthlyLogin::COOKIE)->getValue()]);
+$request->setMethod('GET');
+$monthlyFilter->before($request);
+check((int) auth()->id() === $monthlyUser, 'Opt-in restores the verified admin on GET with production challenge enabled');
+$request->setMethod('POST');
+$monthlyLogin->logoutAction();
+$monthlyReset($proofCookies);
+$monthlyLogin->loginAction();
+check(auth()->loggedIn(), 'After logout the password is sufficient in the verified browser this month');
+$monthlyAdmin = auth()->user();
+auth()->logout();
+$monthlyReset([MonthlyLogin::VERIFIED_COOKIE => str_repeat('0', 32) . substr($proof->getValue(), 32)]);
+check($challenge->appliesTo($monthlyAdmin), 'Modified email proof is rejected');
+$monthlyReset($proofCookies);
+check(! $challenge->appliesTo($monthlyAdmin), 'Original proof is accepted');
+$changedAdmin = clone $monthlyAdmin;
+$changedAdmin->setEmail('changed-monthly@example.test');
+check($challenge->appliesTo($changedAdmin), 'Login email changes require a fresh code');
+$changedAdmin = clone $monthlyAdmin;
+$changedAdmin->setPasswordHash(bin2hex(random_bytes(32)));
+check($challenge->appliesTo($changedAdmin), 'Password changes require a fresh code');
+CodeIgniter\I18n\Time::setTestNow(date('Y-m-d H:i:s', MonthlyLogin::deadline()));
+try {
+    check($challenge->appliesTo($monthlyAdmin), 'A retained verification cookie expires at the India month boundary');
+} finally {
+    CodeIgniter\I18n\Time::setTestNow();
+}
+$db->table('hr_access_grants')->where($monthlyGrant)->update(['revoked_at' => gmdate('Y-m-d H:i:s')]);
+check($challenge->appliesTo($monthlyAdmin), 'Revoked admin grants invalidate monthly verification');
+$monthlyReset([]);
 config('Auth')->actions['login'] = null;
+echo "Passed monthly organization admin verification and opt-in checks.\n";
 echo "Passed sign-in and challenge limits.\n";
 echo "Passed email challenge and stale cookie checks.\n";

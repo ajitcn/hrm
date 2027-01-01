@@ -83,7 +83,9 @@ To email invitations automatically, open **Super Admin → Delivery settings →
 
 **Remember me on this device** is optional. On a private device, select it to restore access after the browser session expires. Everyone signs in again on the first day of each month at midnight India time. Signing out or changing your password or sign-in email revokes remembered access across devices.
 
-Production login uses Shield's email verification step for all accounts. Verification codes expire after five minutes and can be used once. Configure an HTTPS base URL and working SMTP sender before production sign-in. Local development uses password sign-in. Run `php tests/admin-smoke.php` with SQLite3 enabled to verify the administration workflow in memory. This test is separate from the MySQL development database.
+Organization Admins verify their email once per browser each calendar month in production. Signing out ends automatic sign-in but keeps that browser verified. Without **Remember me**, enter your password again when the session ends. A new browser, cleared cookies, or a changed password or sign-in email requires a fresh code. The next monthly code is requested during sign-in on or after the 1st. Platform Super Admins and other roles keep the existing email challenge at each password sign-in.
+
+Verification codes expire after five minutes and can be used once. Configure an HTTPS base URL, working SMTP sender and a stable `encryption.key` of at least 32 random bytes before production sign-in. Local development uses password sign-in. Run `php tests/admin-smoke.php` with SQLite3 enabled to verify the administration workflow in memory. This test is separate from the MySQL development database.
 
 ## Project documentation
 

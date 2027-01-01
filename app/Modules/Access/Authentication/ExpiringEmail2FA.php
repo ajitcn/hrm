@@ -8,13 +8,19 @@ use App\Modules\Access\Services\MonthlyLogin;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RedirectResponse;
 use CodeIgniter\I18n\Time;
+use CodeIgniter\Shield\Authentication\Actions\ConditionalActionInterface;
 use CodeIgniter\Shield\Authentication\Actions\Email2FA;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Shield\Models\UserIdentityModel;
 
-final class ExpiringEmail2FA extends Email2FA
+final class ExpiringEmail2FA extends Email2FA implements ConditionalActionInterface
 {
     private const CODE_MINUTES = 5;
+
+    public function appliesTo(User $user): bool
+    {
+        return ! MonthlyLogin::emailVerified($user);
+    }
 
     public function createIdentity(User $user): string
     {
@@ -36,8 +42,12 @@ final class ExpiringEmail2FA extends Email2FA
 
     public function verify(IncomingRequest $request): RedirectResponse|string
     {
-        $result = $this->restartExpiredChallenge() ?? parent::verify($request);
+        if ($expired = $this->restartExpiredChallenge()) {
+            return $expired;
+        }
+        $result = parent::verify($request);
         if ($result instanceof RedirectResponse && auth('session')->loggedIn()) {
+            MonthlyLogin::recordVerification(auth('session')->user(), $result);
             MonthlyLogin::finish($result);
         }
         return $result;

@@ -4,6 +4,8 @@
 
 Every role must sign in again on the first request from midnight on the first of each month in Asia/Kolkata. Sessions created before this change also require one fresh sign-in. Normal session expiry still applies. Remember me is off by default and restores access on a subsequent GET only until that fixed cutoff. Issue a token only after successful sign-in, including any email challenge. Rotate the validator on restoration without extending the deadline. Sign-out and changes to password or login email revoke remembered access.
 
+For active Organization Admins, retain successful email verification in a separate signed, HttpOnly browser cookie until that same cutoff, regardless of the Remember me choice. It survives explicit sign-out and only satisfies the email step after password authentication. Bind it to the account, current credentials and active organization admin grants. Platform Super Admins are excluded even when they also have an organization grant. A missing or short signing key, missing or invalid cookie, or changed binding requires verification again. Request the next five-minute code during the first sign-in of the month. No scheduled email is sent at midnight.
+
 ## Client decisions — 9 December 2026
 
 | ID | Decision | Status |

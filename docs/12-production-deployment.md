@@ -42,6 +42,8 @@ composer audit --no-dev
 
 ## 3. Rehearse and collect evidence
 
+Record the tested commit and lockfile digest. On the connected build host run both Composer audits above with `--no-cache` and archive the results. Set `HRM_STAGING_URL` to the approved staging base URL and run [the login transport check](../tests/README.md#approved-staging-https-check). Retain exit status and timestamp without response bodies or cookies. Require a separate signed-in test through the deployed proxy and actual staging sender.
+
 1. Run [repository checks](../tests/README.md) including `php tests/route-audit.php`, `php tests/admin-smoke.php`, the isolated PHPUnit suite, planner and JavaScript tests. Repeat the full smoke suite on an [empty disposable MySQL schema](05-delivery-testing.md#legacy-pdf-encryption-backfill) matching the target engine and version. The [local rerun](13-production-security-review.md#database-and-rendering-regression-rerun) passed on MariaDB 10.4.32. Never run fixtures or demo commands against production.
 2. Rehearse a fresh install and, for upgrades, the actual starting schema with synthetic records and matching prefix. Record pending migrations, elapsed time, locks, row counts, compatibility with the prior artifact and recovery steps for each incompatible change. Re-run migrations to verify no outstanding changes.
 3. Follow [delivery tests](05-delivery-testing.md) on desktop and phone over HTTPS. Verify login code expiry and replay, logout, monthly reauthentication, revoked grants, tenant/company/branch isolation, private downloads and export denial. Confirm platform access alone cannot read payroll.

@@ -4,6 +4,12 @@
 
 Run `composer audit --locked --no-dev` against a current advisory feed. After `composer install`, run `php tests/release-dependencies.php` and `composer audit --no-dev` in the same build workspace. The PHP check compares versions and commit references in installed Composer metadata with the production lockfile. It is separate from the functional checks below. Re-run the functional suites against the matching installation before promotion.
 
+## Approved staging HTTPS check
+
+Set `HRM_STAGING_URL` to the approved HTTPS application base URL with a trailing slash. Omit credentials, query parameters and fragments. From a host with access to that environment, run `node tests/staging-https.cjs` using Node.js 24. Only set `HRM_STAGING_HTTP_PORT` if the redirect listener uses a port other than 80.
+
+The check sends two unauthenticated GET requests to the login page, verifies the direct HTTP redirect and HTTPS certificate, and requires TLS 1.2 or newer, HSTS, no-store and Secure, HttpOnly session cookies with SameSite Lax or Strict. It never submits a form or logs cookie values. A nonzero exit blocks promotion pending review. For isolated tests only, `HRM_LOOPBACK_CERT` can point to a test certificate for 127.0.0.1. External hosts always use normal certificate validation. Separately verify email delivery, authenticated access, session rotation and logout with a synthetic staging account.
+
 ## New Roots HRM checks
 
 Run these from the repository root with the Composer dependencies installed.

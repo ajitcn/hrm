@@ -38,9 +38,38 @@ final class LeaveInboxController extends LeaveController
         $baseUrl = site_url($path);
         $filters = ($search === '' ? [] : ['q' => $search]) + ($branch === null ? [] : ['branch' => $branch]);
         $manager = $branches === null && in_array('leave_manage', $permissions, true);
+        $calendar = [];
+        $allowed = $access->balanceBranches();
+        $options = array_column(array_filter($branchOptions, static fn ($item) => ! $item['archived_at']
+            && ($allowed === null || in_array((int) $item['id'], $allowed, true))), null, 'id');
+        if ($options && ! $requestId) {
+            $selected = RecordQuery::positiveId($this->request->getGet('calendar_branch')) ?? $branch ?? array_key_first($options);
+            if (isset($options[$selected])) {
+                $zone = new \DateTimeZone($options[$selected]['timezone']);
+                $period = $this->request->getGet('calendar_month');
+                $month = is_string($period) && preg_match('/^(?:19|20|21)\d\d-(?:0[1-9]|1[0-2])$/D', $period)
+                    ? new DateTimeImmutable($period . '-01', $zone) : new DateTimeImmutable('first day of this month', $zone);
+                $open = $this->request->getGet('calendar_branch') !== null;
+                $days = [];
+                if ($open) {
+                    foreach ((new \App\Modules\Leave\Models\LeaveRequestDayModel($db))->teamDays($scope, $selected,
+                        $month->format('Y-m-d'), $month->modify('+1 month')->format('Y-m-d')) as $day) {
+                        $days[display_date($day['work_date'])][] = $day['name'] . ((int) $day['units'] === 1 ? ' · Half-day' : '')
+                            . match ($day['status']) {
+                                'pending' => ' · Pending',
+                                'cancel_pending' => ' · Cancellation pending',
+                                default => ' · Approved',
+                            };
+                    }
+                }
+                $calendar = ['branches' => array_column($options, 'name', 'id'), 'month' => $month->format('Y-m'),
+                    'selected' => $selected, 'days' => $days, 'open' => $open];
+            }
+        }
         $presenter = new LeavePresenter();
         return $this->leavePage($org, $permissions, 'org_leave', $presenter->inbox(array_slice($rows, 0, 25), $reviewed) + [
             'path' => $path, 'reviewed' => $reviewed, 'branchOptions' => $branchOptions, 'branch' => $branch, 'search' => $search,
+            'teamCalendar' => $calendar,
             'pager' => ['page' => $page, 'more' => count($rows) > 25, 'filters' => $filters + ['view' => $reviewed ? 'reviewed' : 'pending']],
             'activeFilterCount' => count($filters),
             'focused' => $requestId !== null,
@@ -56,6 +85,25 @@ final class LeaveInboxController extends LeaveController
                 ['label' => 'Reviewer assignments', 'href' => "$baseUrl/routing", 'icon' => 'people'],
             ] : [],
         ]);
+    }
+
+    public function forEmployee(int $companyId, int $employeeId)
+    {
+        try {
+            [, $scope, , $branches] = $this->authorize($companyId, 'employees');
+            $employee = (new \App\Modules\Employees\Models\EmployeeModel())->requireInOrganization($scope, $employeeId, true, $branches);
+            if (! $employee['user_id']) {
+                return $this->denied();
+            }
+        } catch (DomainException) {
+            return $this->denied();
+        }
+        return $this->leaveChange(site_url("organization/$companyId/employees/$employeeId"), function () use ($employee): string {
+            (new LeaveWorkflow(db_connect()))->submit($employee, $this->number('type_id') ?? 0, $this->input('start_date'),
+                $this->input('end_date'), $this->input('portion'), $this->input('reason'), $this->input('request_key'),
+                new DateTimeImmutable(), (int) auth()->id());
+            return 'Leave sent for independent review.';
+        });
     }
 
     public function decide(int $companyId)

@@ -51,6 +51,14 @@ final class LeaveRulesController extends LeaveController
         $effective = $mode === 'inherit' ? $model->effective($scope, null, $typeId, $kind, $date) : $own;
         $effectiveSettings = $effective['settings'] ?? [];
         $effectiveMode = $effectiveSettings['mode'] ?? array_key_first(LeaveRules::MODES[$kind]);
+        if ($kind === 'routing' && config('Approvals')->singleLevel) {
+            unset($modeOptions['two_stage']);
+            $mode = LeaveRules::submissionMode($mode);
+            $effectiveMode = LeaveRules::submissionMode($effectiveMode);
+            if ($effectiveMode === 'standard') {
+                unset($effectiveSettings['reviewer_id']);
+            }
+        }
         $source = match (true) {
             $effective === null => 'System default',
             $mode === 'inherit' => 'Inherited from organization',
@@ -123,7 +131,7 @@ final class LeaveRulesController extends LeaveController
         return $this->leavePage($org, $permissions, 'org_leave_rules', compact(
             'path', 'kind', 'branchId', 'typeId', 'types', 'date', 'today', 'mode', 'modeOptions', 'branches', 'reviewers', 'settings', 'links',
             'ruleSummary', 'days', 'scopeContext',
-        ) + ['revision' => (int) ($own['id'] ?? 0), 'label' => self::LABELS[$kind],
+        ) + ['singleLevel' => config('Approvals')->singleLevel, 'revision' => (int) ($own['id'] ?? 0), 'label' => self::LABELS[$kind],
             'activeFilterCount' => (int) ($branchId !== 0) + (int) ($typeId !== $defaultTypeId) + (int) ($date !== $today),
             'filterContext' => implode(' · ', array_filter($scopeContext)),
             'resetUrl' => site_url($path) . '?' . http_build_query(['kind' => $kind]),

@@ -1,3 +1,11 @@
+<?php if ($kind === 'routing' && $singleLevel): ?>
+    <section class="card">
+        <h2>Approval settings</h2>
+        <p>One eligible reviewer decides each new request. Existing requests keep their original route.</p>
+        <p>Standard reviewer access lets the reporting manager or an authorized reviewer decide. Manager rules fall back to standard access when no eligible manager is available. Named rules require the selected reviewer.</p>
+        <p>Choose the leave type and branch below. Attendance, work and expense reviews use their existing role permissions. Payroll checks remain separate.</p>
+    </section>
+<?php endif ?>
 <nav class="page-tabs" aria-label="Leave rule categories">
     <?php foreach ($links as $link): ?>
         <a href="<?= esc($link['url'], 'attr') ?>"<?= $link['current'] ? ' aria-current="page"' : '' ?>><?= esc($link['label']) ?></a>
@@ -66,13 +74,13 @@
                     <?php endforeach ?>
                 </select></label>
                 <?php if ($kind === 'routing'): ?>
-                    <label data-leave-named-reviewer>Reviewer for named and two-stage rules<select name="reviewer_id">
+                    <label data-leave-named-reviewer>Assigned reviewer<select name="reviewer_id">
                         <option value=""><?= esc(workspace_text('Choose a reviewer')) ?></option>
                         <?php foreach ($reviewers as $id => $name): ?>
                             <option value="<?= (int) $id ?>"<?= (int) ($settings['reviewer_id'] ?? 0) === (int) $id ? ' selected' : '' ?>><?= esc($name) ?></option>
                         <?php endforeach ?>
                     </select></label>
-                    <p class="muted">New requests retain their assigned reviewers. The final reviewer handles cancellation requests.</p>
+                    <p class="muted">Reassignment replaces the current reviewer. It does not add an approval step.</p>
                     <div class="field-pair">
                         <label>Escalate after (hours)
                             <input type="number" name="escalation_hours" min="1" max="720" placeholder="Disabled" value="<?= esc((string) ($settings['escalation_hours'] ?? ''), 'attr') ?>">

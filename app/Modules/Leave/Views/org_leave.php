@@ -1,3 +1,21 @@
+<?php if (! empty($teamCalendar)): ?>
+    <details class="card"<?= $teamCalendar['open'] ? ' open' : '' ?>>
+        <summary>Team leave calendar</summary>
+        <?= form_open($path, ['method' => 'get', 'class' => 'workspace-actions']) ?>
+            <label>Branch<select name="calendar_branch">
+                <?php foreach ($teamCalendar['branches'] as $id => $name): ?>
+                    <option value="<?= (int) $id ?>"<?= $id === $teamCalendar['selected'] ? ' selected' : '' ?>><?= esc($name) ?></option>
+                <?php endforeach ?>
+            </select></label>
+            <label>Month<input type="text" data-date-picker="month" name="calendar_month" value="<?= esc($teamCalendar['month'], 'attr') ?>" required></label>
+            <button type="submit">Show leave</button>
+        <?= form_close() ?>
+        <?php if ($teamCalendar['open'] && ! $teamCalendar['days']): ?><p>No leave recorded for this month.</p><?php endif ?>
+        <?php foreach ($teamCalendar['days'] as $date => $names): ?>
+            <p><strong><?= esc($date) ?></strong> · <?= esc(implode(' / ', $names)) ?></p>
+        <?php endforeach ?>
+    </details>
+<?php endif ?>
 <?php ob_start(); ?>
     <?php if ($focused): ?>
         <a class="button quiet" href="<?= esc($resetUrl, 'attr') ?>">Back to leave approvals</a>

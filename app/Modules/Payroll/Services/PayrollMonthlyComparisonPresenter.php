@@ -13,6 +13,7 @@ final class PayrollMonthlyComparisonPresenter
     ];
     private const FILTERS = [
         'changes' => 'All changes', 'all' => 'All employees', 'joiner' => 'Payroll joiners', 'leaver' => 'Payroll leavers',
+        'increase' => 'Net pay increased', 'decrease' => 'Net pay decreased', 'unexplained' => 'Net change without gross or deduction change',
         'gross' => 'Gross pay changed', 'deductions' => 'Deductions changed', 'net' => 'Net pay changed', 'unchanged' => 'No pay change',
     ];
 
@@ -47,6 +48,8 @@ final class PayrollMonthlyComparisonPresenter
         $currency = $comparison['currency'];
         $filters = RecordQuery::filters($query['q'] ?? null, $query['status'] ?? null, array_keys(self::FILTERS));
         $filters['status'] = $filters['status'] === '' ? 'changes' : $filters['status'];
+        $threshold = filter_var($query['variance'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000]]);
+        $filters['variance'] = $threshold ?: '';
         $page = min(100000, RecordQuery::positiveId($query['page'] ?? null) ?? 1);
         $offset = ($page - 1) * self::PAGE_SIZE;
         $counts = ['joiner' => 0, 'leaver' => 0, 'changed' => 0, 'unchanged' => 0];
@@ -78,7 +81,7 @@ final class PayrollMonthlyComparisonPresenter
                 'Payroll joiners' => $counts['joiner'], 'Payroll leavers' => $counts['leaver'], 'Continuing employees with pay changes' => $counts['changed'],
             ],
             'filters' => $filters, 'options' => self::FILTERS,
-            'activeCount' => (int) ($filters['q'] !== '') + (int) ($filters['status'] !== 'changes'),
+            'activeCount' => (int) ($filters['q'] !== '') + (int) ($filters['status'] !== 'changes') + (int) (bool) $threshold,
             'collection' => [
                 'key' => 'payroll-monthly-comparison', 'heading' => 'Employee changes', 'nameColumn' => 'Employee',
                 'columns' => ['Recorded home branch', 'Changes', ...array_values(PayrollMonthlyComparison::MEASURES)],
@@ -93,10 +96,19 @@ final class PayrollMonthlyComparisonPresenter
     private function matches(array $row, array $filters): bool
     {
         $status = $filters['status'];
+        $net = $row['amounts']['net'];
+        $continuing = $row['status'] === 'changed';
+        if ($filters['variance'] && (! $continuing || ! $net['previous']
+            || abs($net['delta']) * 100 < $net['previous'] * $filters['variance'])) {
+            return false;
+        }
         $text = implode(' ', [$row['name'], $row['number'], $row['branch'], $row['previousName'], $row['previousNumber'], $row['previousBranch']]);
         return ($filters['q'] === '' || mb_stripos($text, $filters['q']) !== false)
             && match ($status) {
                 'all' => true,
+                'increase' => $continuing && $net['delta'] > 0,
+                'decrease' => $continuing && $net['delta'] < 0,
+                'unexplained' => $continuing && $row['changes'] === ['net'],
                 'changes' => $row['status'] !== 'unchanged',
                 'gross', 'deductions', 'net' => in_array($status, $row['changes'], true),
                 default => $row['status'] === $status,
@@ -106,6 +118,10 @@ final class PayrollMonthlyComparisonPresenter
     private function row(array $row, string $currency): array
     {
         $tags = [self::STATUS[$row['status']]];
+        $net = $row['amounts']['net'];
+        if ($row['status'] === 'changed' && $net['delta'] !== 0) {
+            $tags[] = $net['previous'] ? sprintf('Net %+.2f%%', $net['delta'] * 100 / $net['previous']) : 'Previously zero net';
+        }
         foreach ($row['changes'] as $field) {
             $tags[] = PayrollMonthlyComparison::MEASURES[$field] . ' changed';
         }

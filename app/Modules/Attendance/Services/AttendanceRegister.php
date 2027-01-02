@@ -250,6 +250,7 @@ final class AttendanceRegister
             'employeeId' => (int) $employee['id'], 'name' => $employee['name'], 'number' => $employee['number'] ?? '',
             'branch' => $branch['name'], 'branchId' => (int) $branch['id'],
             'date' => $date, 'status' => $facts['label'],
+            'sessionId' => count($sessions) === 1 ? $sessions[0]['id'] : null,
             'shift' => $facts['shiftName'],
             'firstIn' => $firstIn?->format('d-m-Y, g:i a T'), 'lastOut' => $lastOut?->format('d-m-Y, g:i a T'),
             'calendarIn' => $this->calendarPunch($firstIn, $date), 'calendarOut' => $this->calendarPunch($lastOut, $date),

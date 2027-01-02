@@ -105,6 +105,10 @@ check($registerPage->index($company)->getStatusCode() === 403, 'Employees need a
 
 $switchCaseActor($taskManager);
 $initWork($registerPage);
+$request->setGlobal('get', $oldBranchQuery + ['view' => 'grid']);
+$gridHtml = $registerPage->index($company)->getBody();
+check(str_contains($gridHtml, 'class="month-matrix"') && str_contains($gridHtml, 'Monthly attendance')
+    && ! str_contains($gridHtml, 'Private synthetic'), 'Monthly grid inherits register branch scope');
 $request->setGlobal('get', $newBranchQuery);
 check($registerPage->export($company)->getStatusCode() === 403 && $registerPage->index($other)->getStatusCode() === 403,
     'Team attendance filters and downloads fail closed outside the permitted branch or organization');

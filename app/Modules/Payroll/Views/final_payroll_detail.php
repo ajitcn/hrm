@@ -59,6 +59,13 @@
                 <strong>Net payroll · <?= esc($entry['totals']['Net pay']) ?></strong>
             </div>
             <?php if ($editor['action'] === 'locked'): ?>
+                <h3>Confirm the whole payroll run</h3>
+                <p>Check payable days, earnings and deductions against the approved records. Review changes from the previous month before locking.</p>
+                <dl class="attendance-dashboard-facts">
+                    <?php foreach ($entry['totals'] as $label => $amount): ?>
+                        <div><dt><?= esc($label) ?></dt><dd><?= esc($amount) ?></dd></div>
+                    <?php endforeach ?>
+                </dl>
                 <label class="pay-select-run">
                     <input type="checkbox" name="lock_selection" value="<?= esc($entry['lockSelection'], 'attr') ?>" required>
                     <span>Select all employees (<?= (int) $entry['lockCount'] ?>) · Entire run, including other pages and filtered rows</span>
@@ -67,6 +74,7 @@
             <?php elseif ($editor['action'] === 'publish'): ?>
                 <p>Publish to all <?= (int) $entry['lockCount'] ?> employees in this run, including employees hidden by filters. Each employee can open only their own payslip. Payment status stays unchanged.</p>
             <?php elseif ($editor['action'] === 'settle'): ?>
+                <strong>Match the bank confirmation to all <?= (int) $entry['lockCount'] ?> employees.</strong>
                 <p>Confirm the full amount against your bank record. This records an external payment and does not transfer money or publish payslips.</p>
                 <div class="field-pair">
                     <label><?= esc(workspace_text('Confirmed payment date')) ?><input type="text" data-date-picker="date" name="paid_on" data-max="<?= esc($entry['today'], 'attr') ?>" required></label>

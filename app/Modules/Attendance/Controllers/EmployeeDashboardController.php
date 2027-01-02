@@ -48,15 +48,29 @@ final class EmployeeDashboardController extends BaseController
             'tenant_id' => $employee['tenant_id'], 'company_id' => $employee['company_id'], 'employee_id' => $employee['id'],
         ]) : null;
         $page = $presenter->prepare($employee, $summary, $service->recent($employee), $employeeNumber['number'] ?? null);
+        $corrections = new AttendanceCorrectionModel($db);
+        $page['correctionAlerts'] = [];
         if ($page['missedCheckout'] !== null) {
-            $pending = (new AttendanceCorrectionModel($db))->pendingForSession($employee, (int) $summary['open']['id']);
+            $pending = $corrections->pendingForSession($employee, (int) $summary['open']['id']);
             if ($pending !== null) {
                 $page['missedCheckout']['pending'] = true;
                 $page['missedCheckout']['action'] = [
                     'label' => 'View correction request', 'href' => MissedCheckout::reviewUrl((int) $pending['id']), 'icon' => 'audit',
                 ];
                 $page['status'] = 'Awaiting HR approval';
+            } else {
+                $page['correctionAlerts'][] = [
+                    'label' => 'Missed Tap Out · Request a correction', 'count' => 1,
+                    'href' => $page['missedCheckout']['action']['href'],
+                ];
             }
+        }
+        $pendingCount = $corrections->pendingCountForOwner($employee);
+        if ($pendingCount > 0) {
+            $page['correctionAlerts'][] = [
+                'label' => 'My pending attendance corrections', 'count' => $pendingCount,
+                'href' => site_url('my-attendance/corrections'),
+            ];
         }
         if ((new EmployeePhoto($db))->visible($employee, false)) {
             $page['photoUrl'] = site_url('my-profile/photo');

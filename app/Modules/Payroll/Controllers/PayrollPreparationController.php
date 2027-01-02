@@ -84,6 +84,11 @@ final class PayrollPreparationController extends PayrollOrganizationController
                     throw new DomainException('Save a calculation for this month before opening the employee pay summary.');
                 }
                 $content = (new PayrollPaySummary($db))->report($scope, $month->format('Y-m-d'), $progress, $branch, $filters['q']);
+                $content['sourceLinks'] = [
+                    'Review payable days' => site_url("organization/$companyId/payroll/drafts/{$progress['draft']}/attendance"),
+                    'Attendance register' => site_url("organization/$companyId/attendance/register") . '?' . http_build_query(['month' => $period, 'branch' => $branch, 'view' => 'grid']),
+                    'Leave calendar' => site_url("organization/$companyId/leave") . '?' . http_build_query(['calendar_month' => $period, 'calendar_branch' => $branch]),
+                ];
             } catch (DomainException | \JsonException $error) {
                 return redirect()->to(site_url($path) . '?month=' . $period)
                     ->with('admin_error', $error instanceof DomainException ? $error->getMessage() : 'Unable to verify the saved payroll data.');

@@ -1,5 +1,13 @@
 # Decision and risk register
 
+## Monthly payroll review tools
+
+The checklist, pending counts, duplicate warnings and reviewer-selected comparison percentage add no new payment, approval, withholding or calculation rules. Imported inputs go through the existing draft writer and require ordinary review. A matching employee, month, category and amount requires individual review instead of a repeated sheet import. Historical branch figures use verified snapshots. Department reporting is explicitly current-assignment reporting. No new irreversible behavior or payment integration is authorized.
+
+## Staff-assisted record updates
+
+Staff leave submissions retain the submitting account separately from the employee. The submitting account cannot review its own submission. Existing entitlement, reviewer selection and approval rules still apply. Attendance batch proposals use the existing per-session decision path in one transaction. The published payslip archive contains printable documents from a single locked, published run and requires settlement access. This update introduces no payroll calculation or statutory rule changes.
+
 ## Monthly browser sign-in
 
 Every role must sign in again on the first request from midnight on the first of each month in Asia/Kolkata. Sessions created before this change also require one fresh sign-in. Normal session expiry still applies. Remember me is off by default and restores access on a subsequent GET only until that fixed cutoff. Issue a token only after successful sign-in, including any email challenge. Rotate the validator on restoration without extending the deadline. Sign-out and changes to password or login email revoke remembered access.
@@ -154,3 +162,9 @@ Linked employees use the Shield email identity for work contact and login. Emplo
 ### Salary structure maintenance
 
 Users with both employee administration and payroll input rights for their own branch may add and correct their own active salary structure and maintain its deduction settings. Record the actor and flag personal salary changes. This separate decision grants no new approval, payment, loan or bank access. Existing protected months and review restrictions remain in force.
+
+## Single-level review and employee record updates
+
+The owner approved one eligible reviewer for routine requests, direct HR changes within existing permissions and previewed bulk assignments. New leave submissions use one decision. The standard route permits the reporting manager with leave access or a reviewer authorized for both branches. A manager-only rule without an eligible manager falls back to standard review. Named reviewers remain exclusive. Existing two-stage rules use the standard route for new submissions. Saved requests, including their cancellation and escalation paths, retain their snapshots. The deployment setting `approvals.singleLevel` defaults to true. Restoring the previous routing model for future submissions requires setting it to false. No request history is rewritten.
+
+Employee assignments keep their branch scope, audit reason and history. A branch transfer requires employee, user and branch administration across both branches. Schedule changes remain effective-dated. Approval and financial posting remain separate. There is no new self-approval exception or automatic payroll approval.

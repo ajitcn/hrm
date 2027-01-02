@@ -66,6 +66,25 @@ final class PayrollWorkspaceController extends PayrollOrganizationController
             $progress = $workflow->progress($org, $access, $month);
             $guide = $workflow->guide($org, $progress, $month, 'dashboard', null);
             $panel = $workspace->dashboard($employees, $guide, $progress);
+            if ($progress['full']) {
+                $panel['pendingWork'] = (new \App\Modules\Payroll\Models\PayrollProgressModel($db))
+                    ->pendingWork($scope, "$month-01", $date->modify('+1 month')->format('Y-m-01'));
+                $panel['attendanceUrl'] = site_url("organization/$company/attendance/register") . "?view=grid&month=$month";
+                $panel['leaveUrl'] = site_url("organization/$company/leave") . "?calendar_month=$month";
+            }
+            if ($db->tableExists('hr_payroll_inputs')) {
+                $inputs = (new \App\Modules\Payroll\Models\PayrollInputModel($db))->monthEvidence($scope, "$month-01");
+                $panel['inputReview'] = $workspace->inputReview($inputs);
+            }
+            if ($progress['full'] && $progress['calculation']) {
+                try {
+                    $report = (new \App\Modules\Payroll\Services\PayrollPaySummary($db))
+                        ->report($scope, "$month-01", $progress, null, '');
+                    $panel['saved'] = array_intersect_key($report, array_flip(['runStatus', 'totals', 'warnings', 'branches', 'currency', 'balanceLabel']));
+                } catch (DomainException | \JsonException) {
+                    $panel['unavailable'] = true;
+                }
+            }
         }
 
         return $this->page(compact('org', 'permissions', 'panel', 'path') + [

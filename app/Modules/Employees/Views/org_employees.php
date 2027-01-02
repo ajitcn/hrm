@@ -18,6 +18,9 @@
             </button>
         <?= form_close() ?>
         <?php if ($canManageEmployees): ?>
+            <?php if ($canCreateEmployee && $hasActiveBranches): ?>
+                <a class="button quiet" href="#quick-draft" data-editor-trigger>Quick add</a>
+            <?php endif ?>
             <?= view('components/record_action', ['recordAction' => [
                 'label' => 'Import Excel', 'href' => site_url($action . '/import'), 'icon' => 'file', 'quiet' => true,
             ]], ['saveData' => false]) ?>
@@ -105,7 +108,67 @@
         </div>
     <?php endif ?>
 </section>
+<?php if (! empty($transferEditor)): ?>
+    <section class="card org-editor" id="home-branch" data-record-editor tabindex="-1">
+        <h2>Change home branch</h2>
+        <?= form_open($transferEditor['path'], ['class' => 'stack'], $transferEditor['hidden']) ?>
+            <input type="hidden" name="employee_ids[]" value="<?= (int) ($transferEditor['selected']['id'] ?? 0) ?>">
+            <input type="hidden" name="source_branch" value="<?= (int) ($transferEditor['selected']['source'] ?? 0) ?>">
+            <p><strong data-transfer-name><?= esc($transferEditor['selected']['name'] ?? '') ?></strong><br>
+                Current home branch · <span data-transfer-current><?= esc($transferEditor['selected']['branch'] ?? '') ?></span></p>
+            <label>New home branch
+                <select name="branch_id" required>
+                    <option value="">Choose a branch</option>
+                    <?php foreach ($transferEditor['options'] as $branchId => $name): ?>
+                        <option value="<?= (int) $branchId ?>"<?= $branchId === ($transferEditor['selected']['source'] ?? null) ? ' disabled' : '' ?>><?= esc($name) ?></option>
+                    <?php endforeach ?>
+                </select>
+            </label>
+            <label>Reason for transfer<input name="reason" maxlength="200" required></label>
+            <small>Effective today after confirmation. This changes the employee’s home branch and associated branch access.</small>
+            <div class="workspace-actions">
+                <button type="button" class="quiet" data-record-editor-close>Cancel</button>
+                <button type="submit">Review transfer</button>
+            </div>
+        <?= form_close() ?>
+    </section>
+<?php endif ?>
 <?php if ($canCreateEmployee): ?>
+<?php if ($canManageEmployees && $hasActiveBranches): ?>
+<section class="card org-editor" id="quick-draft" data-record-editor tabindex="-1">
+    <h2>Start employee record</h2>
+    <p class="muted">Save a draft now. Complete the employee details before sending an invitation.</p>
+    <?= form_open($action, ['class' => 'stack']) ?>
+        <label>Full name<input name="name" required maxlength="120" autocomplete="off"></label>
+        <label>Work email<input name="email" type="email" required maxlength="254" autocomplete="off"></label>
+        <?php if ($formData['templates']): ?>
+            <label>Copy branch, department and designation from
+                <select data-job-template>
+                    <option value="">Start without a template</option>
+                    <?php foreach ($formData['templates'] as $template): ?>
+                        <option value="<?= esc($template['fields'], 'attr') ?>"><?= esc($template['label']) ?></option>
+                    <?php endforeach ?>
+                </select>
+            </label>
+        <?php endif ?>
+        <label>Home branch<select name="branch_id" required>
+            <option value="">Choose a branch</option>
+            <?php foreach ($formData['draftBranches'] as $branch): ?>
+                <option value="<?= (int) $branch['id'] ?>"><?= esc($branch['name']) ?></option>
+            <?php endforeach ?>
+        </select></label>
+        <?php foreach (['department' => 'Department', 'designation' => 'Designation'] as $kind => $label): ?>
+            <label><?= esc($label) ?><select name="<?= esc($kind, 'attr') ?>_id">
+                <option value="">Unassigned</option>
+                <?php foreach ($formData['catalog'] as $item): if ($item['kind'] !== $kind) continue; ?>
+                    <option value="<?= (int) $item['id'] ?>"><?= esc($item['name']) ?></option>
+                <?php endforeach ?>
+            </select></label>
+        <?php endforeach ?>
+        <button type="submit">Save draft</button>
+    <?= form_close() ?>
+</section>
+<?php endif ?>
 <section class="card org-editor" id="record-form" data-record-editor tabindex="-1">
     <h2><?= esc(workspace_text('Add employee')) ?></h2>
     <?php if (! $hasActiveBranches): ?>

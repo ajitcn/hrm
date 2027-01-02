@@ -10,14 +10,12 @@
     <section class="card org-editor" id="work-branch-form" data-record-editor tabindex="-1">
         <h2>Assign work branch</h2>
         <?= form_open($url, ['class' => 'stack']) ?>
-            <label><?= esc(workspace_text('Branch')) ?>
-                <select name="branch_id" required>
-                    <option value=""><?= esc(workspace_text('Choose a branch')) ?></option>
-                    <?php foreach ($availableBranches as $branch): ?>
-                        <option value="<?= (int) $branch['id'] ?>"><?= esc($branch['name']) ?></option>
-                    <?php endforeach ?>
-                </select>
-            </label>
+            <fieldset class="stack assignment-options">
+                <legend>Additional work branches</legend>
+                <?php foreach ($availableBranches as $branch): ?>
+                    <label class="check"><input type="checkbox" name="branch_ids[]" value="<?= (int) $branch['id'] ?>"> <?= esc($branch['name']) ?></label>
+                <?php endforeach ?>
+            </fieldset>
             <div class="field-pair">
                 <label>Start date<input type="text" data-date-picker="date" name="starts_on" data-min="<?= esc($today, 'attr') ?>" required></label>
                 <label>End date (optional)<input type="text" data-date-picker="date" name="ends_on" data-min="<?= esc($today, 'attr') ?>"></label>

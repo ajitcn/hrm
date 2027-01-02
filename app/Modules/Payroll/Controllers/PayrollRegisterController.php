@@ -32,6 +32,17 @@ final class PayrollRegisterController extends PayrollOrganizationController
         } catch (DomainException $error) {
             return $this->response->setStatusCode(409)->setHeader('Cache-Control', 'no-store')->setBody($error->getMessage());
         }
+        $report = $this->request->getGet('report');
+        if (is_string($report) && $report !== '') {
+            try {
+                $bytes = (new \App\Modules\Payroll\Services\PayrollReviewExports($db))->render($scope, $run, $snapshot, $report);
+            } catch (DomainException $error) {
+                return redirect()->to(site_url("organization/$companyId/payroll/final/$id"))->with('admin_error', $error->getMessage());
+            }
+            (new Administration($db))->record((int) auth()->id(), 'payroll_run.register_exported', $id, $scope, null,
+                ['month' => $snapshot['month'], 'format' => 'xlsx', 'report' => $report]);
+            return $this->response->download("payroll-$report-$id.xlsx", $bytes, true)->setHeader('Cache-Control', 'private, no-store');
+        }
         $stream = fopen('php://temp', 'w+');
         fputcsv($stream, [
             'Run', 'Payroll month', 'Employee number', 'Employee', 'Branch', 'Currency',
@@ -51,6 +62,24 @@ final class PayrollRegisterController extends PayrollOrganizationController
                 $this->safe($person['name']), $this->safe($person['branch']), $snapshot['currency'], ...$decimal], ',', '"', '');
         }
         rewind($stream);
+        if ($this->request->getGet('format') === 'xlsx') {
+            try {
+                $headers = fgetcsv($stream, 0, ',', '"', '');
+                $rows = static function () use ($stream): \Generator {
+                    while (($row = fgetcsv($stream, 0, ',', '"', '')) !== false) {
+                        yield $row;
+                    }
+                };
+                $bytes = (new \App\Modules\Reports\Services\ExcelReport())->render($headers, $rows(), array_fill(0, count($headers), 23));
+            } catch (DomainException $error) {
+                return $this->response->setStatusCode(409)->setHeader('Cache-Control', 'no-store')->setBody($error->getMessage());
+            } finally {
+                fclose($stream);
+            }
+            (new Administration($db))->record((int) auth()->id(), 'payroll_run.register_exported', $id, $scope, null,
+                ['month' => $snapshot['month'], 'format' => 'xlsx']);
+            return $this->response->download("payroll-register-$id.xlsx", $bytes, true)->setHeader('Cache-Control', 'private, no-store');
+        }
         $csv = stream_get_contents($stream);
         fclose($stream);
         (new Administration($db))->record((int) auth()->id(), 'payroll_run.register_exported', $id, $scope, null, ['month' => $snapshot['month']]);

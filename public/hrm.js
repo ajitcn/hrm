@@ -1,6 +1,7 @@
 import { initializeEmploymentFields, reviewField } from './hrm-employee-form.js';
 import { datePickerValue, formatPickerValue } from './hrm-date-picker.js';
 import { initializeStatutoryPolicy } from './hrm-statutory.js';
+import { initializeShortcuts } from './hrm-shortcuts.js';
 
 const recordViewCache = new Map();
 const actionDisclosureSelector = 'details:is([data-action-popup], [data-employee-actions])';
@@ -271,7 +272,56 @@ export function initializeSmtpProvider(provider, signal) {
     }
 }
 
+// Mirror the server's two-decimal component check without rounding entered amounts.
+export function salaryBreakdown(values, currency) {
+    const minor = value => {
+        const parts = /^(\d{1,10})(?:\.(\d{1,2}))?$/.exec(value);
+        return parts ? Number(parts[1]) * 100 + Number((parts[2] ?? '').padEnd(2, '0')) : null;
+    };
+    const money = amount => currency + ' ' + Math.floor(amount / 100) + '.' + String(amount % 100).padStart(2, '0');
+    const [fixed, ...parts] = values.map(minor);
+    if (fixed === null || parts.includes(null)) {
+        return ['neutral', 'Monthly breakdown', 'Enter fixed pay and each component with up to two decimal places.'];
+    }
+    const sum = parts.reduce((a, b) => a + b, 0);
+    const difference = fixed - sum;
+    const detail = difference === 0 ? 'Matches monthly fixed pay'
+        : money(Math.abs(difference)) + (difference > 0 ? ' still to allocate' : ' over fixed pay');
+    return [difference === 0 ? 'success' : 'warning', 'Components · ' + money(sum), detail];
+}
+
 export function initializePayRules(root, signal) {
+    for (const group of root.querySelectorAll('[data-pay-split]')) {
+        const form = group.closest('form');
+        const output = form.querySelector('[data-pay-split-check]');
+        const comparison = form.querySelector('[data-salary-comparison]');
+        const fields = ['monthly_salary', 'basic', 'housing', 'other'].map(name => form.elements.namedItem(name));
+        const update = () => {
+            const [tone, total, detail] = salaryBreakdown(fields.map(field => field.value), output.dataset.currency);
+            output.dataset.tone = tone;
+            output.querySelector('strong').textContent = total;
+            output.querySelector('span').textContent = detail;
+            if (comparison) {
+                comparison.hidden = false;
+                for (const row of comparison.querySelectorAll('[data-pay-component]')) {
+                    const key = row.dataset.payComponent;
+                    const value = form.elements.namedItem(key).value;
+                    const before = row.cells[1].textContent;
+                    const valid = s => /^\d{1,10}(?:\.\d{1,2})?$/.test(s);
+                    row.cells[2].textContent = valid(value) ? value : '—';
+                    row.cells[3].textContent = '—';
+                    if (!valid(value) || !valid(before)) continue;
+                    const cents = s => Number(s.split('.')[0]) * 100 + Number((s.split('.')[1] || '').padEnd(2,'0'));
+                    const base = cents(before);
+                    const change = cents(value) - base;
+                    row.cells[3].textContent = (change > 0 ? '+' : '') + (change / 100).toFixed(2)
+                        + (key === 'monthly_salary' && base ? ' (' + (100 * change / base).toFixed(2) + '%)' : '');
+                }
+            }
+        };
+        group.addEventListener('input', update, { signal });
+        update();
+    }
     for (const row of root.querySelectorAll('[data-rule-coverage]')) {
         const basis = row.querySelector('select');
         const coverage = row.dataset.ruleCoverage && basis.form.elements.namedItem(row.dataset.ruleCoverage);
@@ -311,6 +361,48 @@ export function initializePayRules(root, signal) {
 }
 
 export function initializeWorkspace(signal, activeHash = location.hash) {
+    const grid = document.querySelector('[data-adjustment-grid]');
+    if (grid) {
+        const search = grid.closest('[data-month-sheet]').querySelector('form[method="get" i]');
+        search?.addEventListener('submit', event => {
+            if (grid.querySelector('.pay-edited') && !confirm('Discard the unsaved adjustments on this page and filter employees?')) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        }, {signal, capture: true});
+        grid.addEventListener('input', event => {
+            const row = event.target.closest('tr');
+            if (!row) return;
+            const fields = [...row.querySelectorAll('input[inputmode="decimal"]')];
+            const dirty = fields.some(input => input.value !== '');
+            row.classList.toggle('pay-edited', dirty);
+            row.querySelector('input[maxlength]').required = dirty;
+            const cents = fields.map(input => {
+                const [whole, fraction = ''] = input.value.split('.');
+                return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+            });
+            row.querySelector('output').textContent = dirty && fields.every(field => field.validity.valid)
+                ? ((cents[0] + cents[1] - cents[2]) / 100).toFixed(2) : '—';
+        }, {signal});
+    }
+    initializeShortcuts(signal);
+    const transfer = document.querySelector('#home-branch form');
+    if (transfer && typeof HTMLDialogElement !== 'undefined' && HTMLDialogElement.prototype.showModal) {
+        for (const link of document.querySelectorAll('[data-transfer-employee]')) {
+            link.setAttribute('href', '#home-branch');
+            link.addEventListener('click', () => {
+                const data = link.dataset;
+                transfer.reset();
+                transfer.elements.namedItem('employee_ids[]').value = data.transferEmployee;
+                transfer.elements.namedItem('source_branch').value = data.sourceBranch;
+                transfer.querySelector('[data-transfer-name]').textContent = data.employeeName;
+                transfer.querySelector('[data-transfer-current]').textContent = data.branchName;
+                for (const option of transfer.elements.namedItem('branch_id').options) {
+                    option.disabled = option.hidden = option.value === data.sourceBranch;
+                }
+            }, {signal});
+        }
+    }
     initializeSmtpProvider(document.querySelector('[data-smtp-provider]'), signal);
     for (const toggle of document.querySelectorAll('[data-password-toggle]')) {
         const field = document.getElementById(toggle.getAttribute('aria-controls'));
@@ -388,15 +480,20 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
         const operation = bulkForm.elements.namedItem('operation');
         const fields = bulkForm.querySelectorAll('[data-bulk-operation]');
         const selectPage = workspace.querySelector('[data-bulk-select-page]');
-        const all = selectPage.querySelector('input');
+        const all = selectPage?.querySelector('input');
         const employees = [...workspace.querySelectorAll('input[name="employee_ids[]"]')];
         const cards = [...workspace.querySelectorAll('[data-bulk-card-employee]')];
         const employeesById = new Map(employees.map(input => [input.value, input]));
         const countLabel = workspace.querySelector('[data-bulk-count]');
         const previewButton = workspace.querySelector('[data-bulk-preview]');
+        const quickSave = bulkForm.querySelector('[data-quick-save]');
         const showOperation = () => {
+            if (quickSave) {
+                quickSave.textContent = ['department', 'designation', 'manager'].includes(operation.value)
+                    ? 'Save changes' : 'Preview changes';
+            }
             for (const field of fields) {
-                const active = field.dataset.bulkOperation === operation.value;
+                const active = field.dataset.bulkOperation.split(' ').includes(operation.value);
                 const input = field.querySelector('select, input');
                 field.hidden = !active;
                 input.disabled = !active;
@@ -410,7 +507,7 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
             // Keep one submitted checkbox per employee. Cards mirror the associated form controls in List.
             for (const card of cards) card.checked = employeesById.get(card.value).checked;
             countLabel.textContent = count + ' selected';
-            previewButton.disabled = count === 0;
+            previewButton.disabled = count === 0 && !bulkForm.elements.namedItem('selection_xlsx')?.files.length;
         };
         operation.addEventListener('change', showOperation, { signal });
         workspace.addEventListener('change', (event) => {
@@ -419,15 +516,17 @@ export function initializeWorkspace(signal, activeHash = location.hash) {
                 for (const employee of employees) employee.checked = all.checked;
             } else if (input.matches('[data-bulk-card-employee]')) {
                 employeesById.get(input.value).checked = input.checked;
-            } else if (! input.matches('input[name="employee_ids[]"]')) {
+            } else if (! input.matches('input[name="employee_ids[]"], input[name="selection_xlsx"]')) {
                 return;
             }
             updateSelection();
         }, { signal });
-        selectPage.hidden = false;
-        countLabel.hidden = false;
         showOperation();
-        updateSelection();
+        if (selectPage) {
+            selectPage.hidden = false;
+            countLabel.hidden = false;
+            updateSelection();
+        }
     }
     for (const panel of document.querySelectorAll('[data-employee-deductions]')) {
         const form = panel.querySelector('[data-deduction-preview]');

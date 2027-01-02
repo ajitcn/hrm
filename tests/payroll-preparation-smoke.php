@@ -78,9 +78,18 @@ check(str_contains($markup, 'aria-label="Monthly payroll steps"') && str_contain
     && str_contains($markup, 'Payroll Settings') && str_contains($markup, 'Payslips & Payments'),
     'Process Payroll exposes guided steps and the authorized menus');
 $salariesHtml = html_entity_decode($payrollPage->salaries($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+check(str_contains($salariesHtml, 'aria-label="Find employee pay"')
+    && str_contains($salariesHtml, 'Full-month estimate')
+    && str_contains($salariesHtml, 'aria-label="Previous month')
+    && str_contains($salariesHtml, 'aria-label="Next month')
+    && str_contains($markup, 'Branch filters change the list only.')
+    && str_contains($markup, 'Needs review · '),
+    'Salary search, period navigation, estimate labels and payroll run scope are visible');
 $workspaceController = new App\Modules\Payroll\Controllers\PayrollWorkspaceController();
 $initWork($workspaceController);
 $dashboardHtml = html_entity_decode($workspaceController->dashboard($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+check(str_contains($dashboardHtml, 'Monthly checklist') && str_contains($dashboardHtml, 'Complete earlier steps'),
+    'Monthly checklist shows unavailable steps without granting actions');
 $settingsHtml = html_entity_decode($workspaceController->settings($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 check(substr_count($dashboardHtml, "payroll/settings?month=$payrollMonth") >= 2
     && str_contains($salariesHtml, 'status=other-review') && str_contains($salariesHtml, 'status=employees')
@@ -146,6 +155,8 @@ check(str_contains($markup, 'data-status-tone="warning">Employee login not linke
     'Payroll preparation distinguishes missing salaries from pending account setup');
 $request->setGlobal('get', $payrollQuery + ['q' => 'PAY-MAY', 'status' => 'advances']);
 $filtered = $payrollPage->index($company)->getBody();
+check(str_contains(html_entity_decode($filtered), "branch=$workBranch&view=inputs&q=PAY-MAY&status=advances"),
+    'Changing months retains the selected branch, employee query and status');
 check(str_contains($filtered, 'PAY-MAY') && str_contains($filtered, 'Remove filter PAY-MAY')
     && ! str_contains($filtered, 'Payroll setup fixture') && str_contains($filtered, '<details class="filter-panel">'),
     'The payroll input filters use employee number and keep the standard closed filter panel');

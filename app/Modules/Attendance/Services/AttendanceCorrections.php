@@ -113,6 +113,40 @@ final class AttendanceCorrections
         });
     }
 
+    public function proposeBatch(array $org, array $scope, ?array $branches, int $actor, mixed $selection, string $in, string $out, string $reason): void
+    {
+        if (! is_array($selection) || ! $selection || count($selection) > 20) {
+            throw new DomainException('Select 1 to 20 sessions on one work date.');
+        }
+        $batch = [];
+        $date = $branch = null;
+        foreach ($selection as $value) {
+            $item = is_string($value) ? json_decode($value, true, 3) : null;
+            if (! is_array($item) || ! is_string($item['employee'] ?? null) || ! ctype_digit($item['employee'])
+                || ! is_string($item['session'] ?? null) || ! ctype_digit($item['session'])
+                || ! is_string($item['branch'] ?? null) || ! ctype_digit($item['branch'])
+                || ! is_string($item['date'] ?? null) || ! AttendanceDates::validDate($item['date'])
+                || ! is_string($item['key'] ?? null) || ! is_string($item['original_out'] ?? null)) {
+                throw new DomainException('Refresh the grid and select valid attendance sessions.');
+            }
+            $date ??= $item['date'];
+            $branch ??= (int) $item['branch'];
+            if ($date !== $item['date'] || $branch !== (int) $item['branch'] || isset($batch[(int) $item['employee']])
+                || ($branches !== null && ! in_array($branch, $branches, true))) {
+                throw new DomainException('Choose one session per employee on the same date at one authorized branch.');
+            }
+            $batch[(int) $item['employee']] = $item;
+        }
+        ksort($batch);
+        $now = new DateTimeImmutable();
+        (new Administration($this->db))->write(function () use ($batch, $org, $scope, $actor, $branch, $date, $in, $out, $reason, $now): void {
+            foreach ($batch as $employee => $item) {
+                $this->proposeTimes($org, $scope, $actor, $employee, (int) $item['session'], $branch, $date,
+                    $in, $out, $reason, $item['key'], $now, $item['original_out']);
+            }
+        });
+    }
+
     public function proposeTimes(
         array $company, array $scope, int $actor, int $employeeId, int $sessionId, int $branch, string $date,
         string $in, string $out, string $reason, string $key, DateTimeImmutable $now, string $originalOut,

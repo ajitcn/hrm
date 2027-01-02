@@ -134,6 +134,8 @@ $progress = $guideService->progress($draftCompany, ['employees', 'payroll_inputs
 check((int) $progress['calculation'] === $calcId, 'The guide finds the calculation for the current draft and attendance lock');
 $summaryService = new App\Modules\Payroll\Services\PayrollPaySummary($db);
 $payReport = $summaryService->report($attendanceScope, $calcPreview['month'], $progress, null, '');
+check($payReport['branches'] && $payReport['totals']['Before statutory'] === $payReport['counts']['Before statutory']
+    && ! isset($payReport['totals']['Net pay']), 'Saved branch report retains pre-statutory labels');
 check(isset($payReport['counts']['Before statutory']) && ! isset($payReport['counts']['Net pay'])
     && in_array('27051.07', array_column(array_column($payReport['collection']['rows'], 'cells'), 6), true),
     'A saved calculation reports the original pre-statutory balance without projecting net pay');

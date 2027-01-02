@@ -54,6 +54,12 @@
             </li>
         <?php endforeach ?>
     </ul>
+    <?php if ($attendanceToday['status'] !== '' || $attendanceToday['search'] !== ''): ?>
+        <div class="overview-list-filter">
+            <span><?= esc($attendanceToday['statusOptions'][$attendanceToday['status']] ?? 'All statuses') ?><?php if ($attendanceToday['search'] !== ''): ?> · “<?= esc($attendanceToday['search']) ?>”<?php endif ?></span>
+            <a href="<?= esc($attendanceToday['resetList'], 'attr') ?>">Clear search and status</a>
+        </div>
+    <?php endif ?>
     <div class="dashboard-attendance-card-heading">
         <h3>Employee attendance</h3>
         <small><?= esc($attendanceToday['collection']['meta']) ?></small>

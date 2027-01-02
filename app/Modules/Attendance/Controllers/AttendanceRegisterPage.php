@@ -39,6 +39,7 @@ abstract class AttendanceRegisterPage extends OrganizationRecordController
         $defaults = $presenter->defaults($now, $zone);
         $today = $now->setTimezone(new DateTimeZone($zone))->format('Y-m-d');
         $calendar = $this->request->getGet('view') === 'calendar';
+        $grid = $team && $this->request->getGet('view') === 'grid';
         $selection = $this->request->getGet('status');
         $status = ! $calendar && is_string($selection) && isset(AttendanceRegisterSummary::FILTERS[$selection]) ? $selection : '';
         $page = min(100000, RecordQuery::positiveId($this->request->getGet('page')) ?? 1);
@@ -67,8 +68,19 @@ abstract class AttendanceRegisterPage extends OrganizationRecordController
 
         $attendancePath = $team ? "organization/{$scope['company_id']}/attendance" : 'my-attendance';
         $data = $presenter->directory(
-            $rows, $path, $period, $defaults, $branches, $branch, $page, $team, $error, $calendar, $status, $today, $employee,
+            $rows, $path, $period, $defaults, $branches, $branch, $page, $team, $error, $calendar, $status, $today, $employee, $grid,
         );
+        if ($team) {
+            $data['tabs'][0]['current'] = ! $calendar && ! $grid;
+            $data['tabs'][] = ['label' => 'Monthly grid', 'current' => $grid,
+                'href' => site_url($path) . '?' . http_build_query(['view' => 'grid'] + $data['filters'])];
+            if ($grid) {
+                $data['matrix'] = (new \App\Modules\Attendance\Services\AttendanceMatrix($db))->prepare(
+                    $data['gridRows'], $period, $org, $scope, $allowedBranches, (int) auth()->id());
+                $data['pager']['more'] = $data['gridMore'];
+                $data['pager']['filters']['view'] = 'grid';
+            }
+        }
         $data['verificationLinks'] = [['label' => 'Attendance corrections', 'href' => site_url("$attendancePath/corrections"), 'quiet' => true]];
         if ($team) {
             $data['verificationLinks'][] = [

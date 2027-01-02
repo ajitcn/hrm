@@ -236,9 +236,16 @@ final class ApprovalInboxModel extends OrganizationScopedModel
             $branch = "COALESCE(inbox_branch.name, '')";
         }
 
+        $start = $kind === 'leave' ? "$qualified.start_date" : 'NULL';
+        $end = $kind === 'leave' ? "$qualified.end_date" : 'NULL';
+        $portion = in_array($kind, ['leave', 'wfh'], true) ? "$qualified.portion" : 'NULL';
+        $minutes = in_array($kind, ['overtime', 'timesheet'], true) ? "$qualified.minutes" : 'NULL';
+        $revision = $kind === 'overtime' ? "$qualified.revision" : 'NULL';
+        $staged = $kind === 'leave' ? "$qualified.route_secondary" : 'NULL';
         // Only summary fields cross into the inbox, including when the source stores encrypted evidence.
         return $query->select("$type AS kind, $qualified.id AS request_id, $qualified.employee_id, $person AS person, $title AS title,"
-            . " $branch AS branch, $submitted AS submitted_at, $status AS status", false);
+            . " $branch AS branch, $submitted AS submitted_at, $status AS status, $start AS begins, $end AS finishes,"
+            . " $portion AS review_portion, $minutes AS review_minutes, $revision AS review_revision, $staged AS staged", false);
     }
 
     private function eventTime(string $kind, string $table): string

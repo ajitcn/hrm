@@ -96,7 +96,7 @@ final class ProfileRequestsController extends EmployeeRecordController
         return $this->employeeChange(
             "organization/$companyId/employees/$employeeId/profile-requests",
             fn () => (new ProfileChanges(db_connect()))->decide(
-                $data['scope'], $employeeId, $this->number('request_id') ?? 0, (int) auth()->id(), $this->input('decision'),
+                $data['scope'], $employeeId, $this->number('request_id') ?? 0, (int) auth()->id(), $this->input('decision'), $this->input('reason'),
             ),
             'Profile request reviewed.',
         );

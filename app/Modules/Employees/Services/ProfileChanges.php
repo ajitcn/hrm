@@ -63,14 +63,18 @@ final class ProfileChanges
         });
     }
 
-    public function decide(array $scope, int $employeeId, int $requestId, int $actor, string $decision): void
+    public function decide(array $scope, int $employeeId, int $requestId, int $actor, string $decision, string $reason = ''): void
     {
+        $reason = trim($reason);
+        if (($decision === 'rejected' && $reason === '') || mb_strlen($reason) > 200) {
+            throw new DomainException('Enter a rejection reason of up to 200 characters.');
+        }
         if (! in_array($decision, ['approved', 'rejected'], true)) {
             throw new DomainException('Choose approve or reject.');
         }
         $employees = new EmployeeModel($this->db);
         $admin = new Administration($this->db);
-        $admin->write(function () use ($scope, $employeeId, $requestId, $actor, $decision, $employees, $admin): void {
+        $admin->write(function () use ($scope, $employeeId, $requestId, $actor, $decision, $employees, $admin, $reason): void {
             (new OrganizationReadModel($this->db))->lock($scope);
             $employees->lockForChange($scope, $employeeId);
             $employee = $employees->requireInOrganization($scope, $employeeId);
@@ -102,7 +106,7 @@ final class ProfileChanges
             ])) {
                 throw new DomainException('This request was already reviewed.');
             }
-            $admin->record($actor, 'profile.' . $decision, $requestId, $employee, ['status' => 'pending'], ['status' => $decision]);
+            $admin->record($actor, 'profile.' . $decision, $requestId, $employee, ['status' => 'pending'], ['status' => $decision, 'reason' => $reason]);
         });
     }
 }

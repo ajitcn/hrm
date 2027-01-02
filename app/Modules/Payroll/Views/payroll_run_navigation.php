@@ -1,5 +1,5 @@
 <?php if (empty($inline)): ?>
-<details class="payroll-version-links">
+<details class="payroll-version-links" open>
 <summary>Links for this draft and attendance version</summary>
 <?php endif ?>
 <nav class="card payroll-run-navigation" aria-label="Payroll run steps">

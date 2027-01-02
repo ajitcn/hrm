@@ -7,6 +7,9 @@
     ]], ['saveData' => false]) ?>
 <?= $this->endSection() ?>
 <?= $this->section('workspace') ?>
+<?php foreach ($correctionAlerts ?? [] as $alert): ?>
+    <?= view('components/correction_alert', $alert, ['saveData' => false]) ?>
+<?php endforeach ?>
 <?php if ($message = session()->getFlashdata('attendance_error')): ?>
     <p class="feedback error" role="alert"><?= esc($message) ?></p>
 <?php endif ?>

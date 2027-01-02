@@ -59,7 +59,7 @@ final class EmployeeActionsPresenter
 
         // Fill the menu with the highest-priority actions allowed for this record.
         foreach ([
-            'Edit employee', 'Create invitation', 'Manage pending invitation', 'Work schedule', 'Attendance locations',
+            'Quick edit', 'Edit employee', 'Create invitation', 'Manage pending invitation', 'Work schedule', 'Salary & Compensation', 'Attendance locations',
             'Private documents', 'Employment history', 'Work branches', 'Profile requests', 'Employee photo',
         ] as $label) {
             if (! isset($available[$label])) {
@@ -92,7 +92,10 @@ final class EmployeeActionsPresenter
                 $groups['Documents'] = [$this->link('Private documents', $row['detailPath'] . '/documents', 'file')];
             }
             if (! $row['isDraft'] && ! empty($permissions['canViewPerformance'])) {
-                $groups['Employment'] = [$this->link('Performance & yearly increment', $row['detailPath'] . '/performance', 'audit')];
+                if (! empty($row['canQuickEdit'])) {
+            $groups['Employee record'][] = $this->editor('Quick edit', 'quick-job', 'edit');
+        }
+        $groups['Employment'] = [$this->link('Performance & yearly increment', $row['detailPath'] . '/performance', 'audit')];
             }
             return $groups;
         }

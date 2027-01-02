@@ -12,6 +12,25 @@ use DomainException;
 
 final class GeneratedPayslipController extends PayrollOrganizationController
 {
+    public function archive(int $companyId, int $id)
+    {
+        try {
+            [, $scope, $permissions] = $this->payrollAttendanceAccess($companyId);
+        } catch (DomainException) {
+            return $this->denied();
+        }
+        if (! in_array(\App\Modules\Payroll\Services\PayrollFinalRuns::SETTLE, $permissions, true)) {
+            return $this->denied();
+        }
+        try {
+            $archive = (new \App\Modules\Payroll\Services\PublishedPayslips(db_connect()))->archive($scope, $id, (int) auth()->id());
+        } catch (DomainException $error) {
+            return $this->response->setStatusCode(404)->setHeader('Cache-Control', 'no-store')->setBody($error->getMessage());
+        }
+        return $this->response->download("payslips-run-$id.zip", $archive, true)
+            ->setHeader('Cache-Control', 'private, no-store')->setHeader('X-Content-Type-Options', 'nosniff');
+    }
+
     public function organization(int $companyId, int $id, int $employee)
     {
         try {

@@ -32,10 +32,11 @@ final class AttendanceRegisterPresenter
 
     public function directory(
         iterable $rows, string $path, array $period, array $defaults, array $branches, ?int $branch, int $page, bool $team,
-        ?string $error, bool $calendar, string $status, string $today, ?int $employee,
+        ?string $error, bool $calendar, string $status, string $today, ?int $employee, bool $grid = false,
     ): array
     {
         $items = [];
+        $gridRows = $gridPeople = [];
         $seen = 0;
         $employeeOptions = [];
         $summary = new AttendanceRegisterSummary();
@@ -52,6 +53,14 @@ final class AttendanceRegisterPresenter
                 continue;
             }
             $index = $seen++;
+            if ($grid) {
+                $person = $row['employeeId'] . '-' . $row['branchId'];
+                $gridPeople[$person] ??= count($gridPeople);
+                if (intdiv($gridPeople[$person], 20) === $page - 1) {
+                    $gridRows[] = $row;
+                }
+                continue;
+            }
             if ($calendar || $index < $offset || count($items) >= self::PAGE_SIZE) {
                 continue;
             }
@@ -63,6 +72,9 @@ final class AttendanceRegisterPresenter
         $filters = $scopeFilters + ($status === '' ? [] : ['status' => $status]);
         $calendarFilters = $scopeFilters + ['view' => 'calendar'];
         $monthFilters = $peopleFilters;
+        if ($grid) {
+            $monthFilters['view'] = 'grid';
+        }
         $monthFilters += $calendar ? ['view' => 'calendar'] : ($status === '' ? [] : ['status' => $status]);
         $month = (new DateTimeImmutable($period['from'], new DateTimeZone('UTC')))->modify('first day of this month');
         $monthLinks = [];
@@ -98,6 +110,7 @@ final class AttendanceRegisterPresenter
                 'cardView' => 'App\Modules\Attendance\Views\attendance_register_card',
             ] : []),
             'filters' => $filters,
+            'gridRows' => $gridRows, 'gridMore' => count($gridPeople) > 20 * $page,
             'pager' => ['page' => $page, 'more' => $seen > $offset + self::PAGE_SIZE, 'filters' => $filters],
             'activeFilterCount' => (int) ($period !== $defaults) + count($peopleFilters) + (int) ($status !== ''),
             'branches' => $branches, 'employees' => $employeeOptions, 'path' => $path, 'error' => $error, 'monthLinks' => $monthLinks,

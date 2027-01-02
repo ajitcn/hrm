@@ -94,6 +94,16 @@ $pageGuide = (new \App\Services\PageHelp())->guide($path, service('request')->ge
                         <?php endif ?>
                         <span class="<?= $organizationName !== '' ? 'organization-divider' : '' ?>" aria-hidden="true">/</span><strong><?= esc($title) ?></strong>
                     </div>
+                    <button type="button" class="quiet find-trigger" data-find-trigger hidden aria-label="Search pages and employees" title="Search (Ctrl K)">
+                        <?= view('components/icon', ['icon' => 'search']) ?><span>Search</span>
+                    </button>
+                    <dialog class="workspace-finder" aria-label="Workspace search" data-finder>
+                        <div class="finder-head">
+                            <input type="search" aria-label="Search" placeholder="Find a page or employee" autocomplete="off" autofocus>
+                            <button type="button" class="quiet" data-find-close>Close</button>
+                        </div>
+                        <div data-find-results></div>
+                    </dialog>
                     <?= view('components/page_help_trigger', [], ['saveData' => false]) ?>
                     <?= view('components/theme_toggle', [], ['saveData' => false]) ?>
                     <details class="account-menu">

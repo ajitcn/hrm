@@ -84,7 +84,7 @@
             <h2>Edit salary structure · <?= esc($employee['name']) ?> · <?= esc($compensation['edit']['from']) ?></h2>
             <?= form_open($path . '/payroll', ['class' => 'stack', 'autocomplete' => 'off'], $compensation['edit']['hidden']) ?>
                 <p>Correct this structure from <?= esc($compensation['edit']['from']) ?>. Deduction rules stay unchanged.
-                    For a raise from a later month, use Add salary structure.</p>
+                    For a raise from a later month, use Revise salary or Add salary structure.</p>
                 <?= view('App\Modules\Payroll\Views\salary_amounts', [
                     'components' => $components, 'currency' => $currency, 'values' => $compensation['edit']['values'],
                 ], ['saveData' => false]) ?>
@@ -96,9 +96,10 @@
     <section class="card org-editor" id="salary-structure" data-record-editor tabindex="-1">
         <h2><?= esc(workspace_text('Add salary structure')) ?> · <?= esc($employee['name']) ?></h2>
         <?= form_open($path . '/payroll', ['class' => 'stack', 'autocomplete' => 'off'], $fromDeductionPlans ? ['return_to' => 'deductions'] : []) ?>
+            <p class="muted">Choose the first month for this salary. Earlier salary records remain in history. Annual CTC is separate from the monthly breakdown.</p>
             <label>Effective month<input type="text" data-date-picker="month" name="salary_month" value="<?= esc($salaryMonth, 'attr') ?>" required></label>
             <?= view('App\Modules\Payroll\Views\salary_amounts', [
-                'components' => $components, 'currency' => $currency, 'values' => [],
+                'components' => $components, 'currency' => $currency, 'values' => [], 'baseline' => $compensation['baseline'],
             ], ['saveData' => false]) ?>
             <fieldset class="stack"><legend><?= esc(workspace_text('Statutory applicability')) ?></legend>
                 <?= view('App\Modules\Payroll\Views\applicability_fields', ['labels' => $applicability, 'values' => $defaults], ['saveData' => false]) ?>

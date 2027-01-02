@@ -21,6 +21,38 @@ final class EmployeeBulkDirectory
         return $base . ($filters === [] ? '' : '?' . http_build_query($filters));
     }
 
+    public function options(array $scope, array $permissions, ?array $allowedBranches, ?array $employee = null): array
+    {
+        $read = new \App\Modules\Organizations\Models\OrganizationReadModel();
+        $items = [];
+        foreach ($read->catalog($scope) as $item) {
+            $items[$item['kind']][] = $item;
+        }
+        $items['shift'] = $read->shiftOptions($scope);
+        $items['manager'] = (new \App\Modules\Employees\Models\EmployeeModel())->activeReportingRoster($scope, $allowedBranches);
+        if (array_diff(['branches', 'users'], $permissions) === []) {
+            $items['branch'] = array_filter($read->branches($scope), static fn ($branch) =>
+                $branch['archived_at'] === null && ($allowedBranches === null || in_array((int) $branch['id'], $allowedBranches, true)));
+        }
+        $labels = ['shift' => 'Schedule a shift change', 'branch' => 'Transfer home branch today',
+            'weekly_off' => 'Schedule weekly off', 'department' => 'Change department',
+            'designation' => 'Change designation', 'manager' => 'Change reporting manager'];
+        $targets = $operations = [];
+        foreach ($labels as $kind => $label) {
+            foreach ($items[$kind] ?? [] as $item) {
+                $id = (int) $item['id'];
+                if ($employee && (($kind === 'manager' && $id === (int) $employee['id'])
+                    || (! in_array($kind, EmployeeBulkActions::DATED, true) && $id === (int) $employee[$kind . '_id']))) {
+                    continue;
+                }
+                $operations[$kind] = $label;
+                $targets[$kind][$id] = $item['name'] . ($kind === 'manager' ? ' · ' . $item['branch'] : '');
+            }
+        }
+        $captions = EmployeeBulkActions::JOB + ['branch' => 'Destination branch', 'shift' => 'New shift', 'weekly_off' => 'Weekly off'];
+        return compact('operations', 'targets', 'captions');
+    }
+
     public function selection(array $employees, array $branches, ?array $draft, bool $selectable): array
     {
         $selected = array_fill_keys($draft['ids'] ?? [], true);
@@ -44,7 +76,8 @@ final class EmployeeBulkDirectory
 
     public function review(array $preview): array
     {
-        $shift = $preview['operation'] === 'shift';
+        $kind = $preview['operation'];
+        $label = strtolower((EmployeeBulkActions::JOB + ['weekly_off' => 'Weekly off'])[$kind] ?? $kind);
         $rows = array_map(static fn (array $row): array => [
             'name' => $row['name'], 'cells' => [
                 $row['from'], ['badge' => $row['to'], 'tone' => 'info'], ['date' => $row['date']],
@@ -52,9 +85,9 @@ final class EmployeeBulkDirectory
         ], $preview['display']);
         $count = count($rows);
         return [
-            'key' => 'employee-bulk-review', 'heading' => $shift ? 'Review shift changes' : 'Review branch transfers',
+            'key' => 'employee-bulk-review', 'heading' => $kind === 'branch' ? 'Review branch transfers' : "Review $label changes",
             'nameColumn' => 'Employee',
-            'columns' => [$shift ? 'Current shift' : 'Current branch', $shift ? 'New shift' : 'Destination branch', 'Effective date'],
+            'columns' => ["Current $label", $kind === 'branch' ? 'Destination branch' : "New $label", 'Effective date'],
             'rows' => $rows, 'meta' => $count . ($count === 1 ? ' employee' : ' employees'),
             'responsiveRows' => true, 'readOnly' => true, 'empty' => 'No changes to review.',
         ];

@@ -8,12 +8,25 @@ use App\Modules\Approvals\Services\ApprovalReviewScope;
 use App\Modules\Attendance\Models\AttendanceCorrectionModel;
 use App\Modules\Attendance\Services\AttendanceCorrectionPresenter;
 use App\Modules\Organizations\Controllers\OrganizationController;
+use App\Modules\Approvals\Services\InboxDecisions;
+use App\Modules\Access\Services\AdminAccess;
+use App\Modules\Access\Services\ModuleActionAccess;
 use DateTimeZone;
 use DomainException;
 
 final class ApprovalInboxController extends OrganizationController
 {
     public function index(int $companyId)
+    {
+        return $this->inbox($companyId, false);
+    }
+
+    public function decide(int $companyId)
+    {
+        return $this->inbox($companyId, true);
+    }
+
+    private function inbox(int $companyId, bool $write)
     {
         try {
             [$org, $scope, $permissions] = $this->authorize($companyId, 'overview');
@@ -29,10 +42,34 @@ final class ApprovalInboxController extends OrganizationController
 
         $path = "organization/$companyId/approvals";
         $presenter = new ApprovalInboxPresenter(new DateTimeZone($org['timezone']), array_keys($sources), $path, $companyId);
-        $filters = $presenter->filters($this->request->getGet());
-        $page = $presenter->pageNumber($this->request->getGet('page'));
+        $input = $write ? $this->request->getPost() : $this->request->getGet();
+        $filters = $presenter->filters($input);
+        $page = $presenter->pageNumber($input['page'] ?? null);
         $inbox = new ApprovalInboxModel($db);
         $rows = $inbox->pending($scope, $sources, $actor, $filters, $page);
+        $access = AdminAccess::organizationAccess($actor, $org);
+        $timesheetBranches = AdminAccess::branchesFor($access, ModuleActionAccess::permissions('timesheets', 'review'));
+        $decisions = new InboxDecisions($db);
+        $choices = $decisions->choices($rows, $timesheetBranches);
+        $fields = array_intersect_key($filters, array_flip(['q', 'type', 'from', 'to'])) + ['page' => (string) $page];
+        if ($write) {
+            $redirect = redirect()->to(site_url($path) . '?' . http_build_query(array_filter($fields, 'strlen')));
+            try {
+                $decisions->decide($org, $scope, $actor, $permissions, $sources, $timesheetBranches, $choices, $input);
+                return $redirect->with('admin_notice', 'Review saved.');
+            } catch (DomainException $error) {
+                return $redirect->with('admin_error', $error->getMessage());
+            }
+        }
+        $reviewHistory = [];
+        if (isset($sources['leave'])) {
+            $reviewHistory['Reviewed leave'] = site_url("organization/$companyId/leave") . '?view=reviewed';
+        }
+        if (isset($sources['correction'])) {
+            $reviewHistory['Reviewed corrections'] = site_url("organization/$companyId/attendance/corrections") . '?view=reviewed';
+        }
+        $approvalSettingsUrl = array_diff(['leave', 'leave_manage'], $access['company']) === []
+            ? site_url("organization/$companyId/leave/rules") . '?kind=routing' : null;
         $counts = $inbox->pendingCounts($scope, $sources, $actor);
         $correctionAccess = $sources['correction'] ?? [];
         $ownIds = [];
@@ -67,7 +104,7 @@ final class ApprovalInboxController extends OrganizationController
                 'returnFields' => ['from_inbox' => '1', 'type' => $filters['type'], 'from' => $filters['from'], 'to' => $filters['to']],
             ];
         }
-        return $this->page(compact('org', 'permissions') + $presenter->directory($rows, $filters, $page, $counts) + [
+        return $this->page(compact('org', 'permissions', 'choices', 'approvalSettingsUrl', 'reviewHistory', 'fields', 'path') + $presenter->directory($rows, $filters, $page, $counts) + [
             'correctionEditors' => $correctionEditors,
             'section' => 'approvals', 'pageTitle' => 'Approvals',
             'pageDescription' => 'Open a request to review its details and record a decision.',

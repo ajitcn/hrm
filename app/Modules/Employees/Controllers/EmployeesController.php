@@ -23,6 +23,8 @@ final class EmployeesController extends EmployeeRecordController
             'section' => 'employees',
         ];
         $data['creationEvents'] = (new EmployeeDirectoryModel())->creationEvents($scope, $data['employees'], $data['onboarding']);
+        $data['transferScope'] = array_diff(['employees', 'branches', 'users'], $permissions) === []
+            ? $this->transferBranches($org, $branches) : [];
         $data += (new EmployeeDirectoryPresenter())->prepare(
             $data,
             'organization/' . $id . '/employees',

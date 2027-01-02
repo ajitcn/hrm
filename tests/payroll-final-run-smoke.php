@@ -90,6 +90,7 @@ try {
     $request->setMethod('GET')->setGlobal('get', ['state' => 'unreconciled', 'month' => substr($deliveryPeriod, 0, 7)]);
     $initWork($finalController);
     $deliveryHtml = html_entity_decode($finalController->index($company)->getBody(), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    check(str_contains($deliveryHtml, 'INR 26803.69'), 'Payroll history shows verified run net pay');
     check(str_contains($deliveryHtml, '#delivery-settle') && str_contains($deliveryHtml, '#delivery-publish')
         && str_contains($deliveryHtml, 'Payment not recorded'), 'Locked runs link to both delivery tasks');
     $request->setMethod('POST')->setGlobal('get', []);
@@ -134,7 +135,34 @@ try {
 
     $switchCaseActor($orgAdmin);
     $initWork($registerController);
+    if (class_exists(ZipArchive::class)) {
+        $initWork($printedController);
+        $archiveDownload = $printedController->archive($company, $id);
+        check($archiveDownload instanceof CodeIgniter\HTTP\DownloadResponse, 'Authorized staff can download the published payslips');
+        ob_start();
+        $archiveDownload->sendBody();
+        $archiveData = ob_get_clean();
+        check(str_starts_with($archiveData, 'PK') && str_contains($archiveData, '.html'), 'Payslip archive contains printable documents');
+        check($printedController->archive($other, $id)->getStatusCode() !== 200, 'Payslip archive is scoped to the company');
+    }
     $csvDownload = $registerController->download($company, $id);
+    if (class_exists(ZipArchive::class) && class_exists(XMLWriter::class)) {
+        $request->setGlobal('get', ['format' => 'xlsx']);
+        $initWork($registerController);
+        $sheetDownload = $registerController->download($company, $id);
+        ob_start();
+        $sheetDownload->sendBody();
+        check(str_starts_with(ob_get_clean(), 'PK'), 'Authorized staff can export the locked register to Excel');
+        foreach (['department', 'branch', 'decisions'] as $reportType) {
+            $request->setGlobal('get', ['report' => $reportType]);
+            $initWork($registerController);
+            $reviewExport = $registerController->download($company, $id);
+            check($reviewExport instanceof CodeIgniter\HTTP\DownloadResponse, 'Locked report available to settlement staff');
+        }
+        $request->setGlobal('get', ['format' => 'xlsx']);
+        check($registerController->download($other, $id)->getStatusCode() !== 200, 'Register XLSX rejects another company');
+        $request->setGlobal('get', []);
+    }
     ob_start();
     $csvDownload->sendBody();
     $registerCsv = ob_get_clean();

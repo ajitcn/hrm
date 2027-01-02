@@ -1,5 +1,36 @@
 # Product references and workflow blueprint
 
+## Everyday workflows
+
+In Employees, open the three-dot menu in List or Cards and choose **Change home branch**. Select an active destination, give a reason, review the employee and both branches, then apply. The transfer takes effect today under the existing branch transfer rules. The list keeps its filters, so an employee moved out of a filtered branch may disappear. Additional work branches and attendance locations are separate settings.
+
+### Salary review
+
+Open Payroll Dashboard and choose the business month. The monthly checklist links to authorized steps and reflects saved progress. Company-wide pending leave and attendance counts use the affected work dates. Unapproved inputs and possible duplicate groups are advisory. Review each reference. Counts can overlap. A saved amount before statutory deductions is not a final payment instruction.
+
+Use One-time inputs → Monthly worksheet for keyboard entry. Filter by current branch, department, designation or employee. Review up to 25 employees per page before changing filters. Alternatively, use Import monthly adjustments and the Excel template for up to 250 rows. Each employee number appears once. Enter positive incentives, bonuses and authorized deductions with a reason. Overtime and recoveries still require the approved source. Only the latest preview in a session is available, for 15 minutes. Discard incorrect previews and correct errors before retrying. Saving creates individual drafts. Follow the existing submission and independent review workflow.
+
+The saved summary separates unpaid leave from absence. Branch totals use the branch recorded with payroll. Compare runs by net increase, decrease or an optional minimum percentage for continuing employees with positive prior pay. The comparison identifies changes in recorded amounts. Verify reasons against the original entries.
+
+Payslips & Payments lists employee counts, saved run net, payment and publication separately. Open a locked run for authorized exports. Department totals use the employee’s current assignment at export because the saved run does not contain department history. Decision history covers preparation, lock, payment recording and publication. Treat every downloaded report as confidential.
+
+Choose a month in Employee Salaries or Process Payroll. Adjacent months keep the branch, employee search and status. Needs review combines missing salaries and other setup checks for linked employees matching the branch and search. Login not linked has its own filter. A branch selection limits the displayed records only. Payroll preparation still covers all branches.
+
+The list distinguishes full-month estimates from saved payroll. Use the employee name for history and the row menu for corrections or revisions. The editor compares basic pay, housing and other fixed earnings with monthly fixed pay in minor units. Annual CTC is separate. This check is informational and the server validates every save.
+
+### Other shortcuts
+
+The organization dashboard shows pending attendance corrections in the signed-in user's approval scope. The employee dashboard shows personal pending requests and flags a missed Tap Out separately until a request exists. Counts refresh when the dashboard loads. Open the alert to follow up. Pause blinking keeps the number visible, and reduced-motion settings disable animation.
+
+- Attendance by branch shows Tapped in, Tapped out and Clocked in first. Open More details on a branch to see additional statuses, leave and follow-up information.
+- On the Organization Overview, use the section links below the counts to jump down the page. Attendance follow-up shows saved snapshots. Branch counts use the current register for each local work date. Select a nonzero count to see that branch and status across all employees in scope. Clear search and status keeps the branch and chart period.
+- In Employees, use Filters → Order by to sort both List and Cards by employee number, name or creation date. Newest first is the default. Missing numbers and unknown creation dates appear last for their respective sorts.
+- Open Search or press Ctrl+K to find pages and search the employee directory. Star frequently used pages. Recent pages and layout preferences are local to the browser.
+- Under Employees, start a draft and optionally reuse a colleague's branch, department and designation. Use the profile's field links for job changes. For a shared bulk update, supply an XLSX with Employee Number in A1 and one employee number per row. Review the selection and proposed change before applying.
+- In the attendance register, open the monthly grid. Select up to 20 eligible sessions for one branch and date when the same verified times apply. Give a reason and submit. Individual review rules still apply.
+- Eligible staff can request leave from a linked employee's profile. Use the team leave calendar to check branch coverage. Employees can see balances when requesting leave.
+- Payroll staff with settlement access can download a ZIP of printable HTML payslips after publication. Handle the archive as confidential payroll data.
+
 Use the shared application layout and design tokens for new modules. The current interface also adapts the directory card and list patterns from [Odoo Employees](https://www.odoo.com/documentation/19.0/applications/hr/employees/departments.html) and the separation of attendance actions from record history found in [Odoo Attendances](https://www.odoo.com/documentation/saas-18.2/applications/hr/attendances.html). The Organization Overview uses compact links to scoped counts, grouped shortcuts, and a direct onboarding action for users with employee management access. Keep navigation labels and page controls consistent across devices.
 
 Reviewed 9 December 2026. Use **Zoho People as the primary workflow reference** for attendance, self-service, leave and approvals, and **greytHR as a secondary reference** for employee self-service and the relationship between attendance and Indian payroll. These references describe public product documentation, not an inspection of private accounts or a claim of identical functionality. Build original screens and terminology, and follow New Roots decisions when behavior differs.
@@ -161,3 +192,11 @@ Filter panels start collapsed and show the number of applied criteria. The count
 - Keep employees' own details separate from team and company views, with the server enforcing the underlying permissions. Never expose salary, identity or work details merely because a user can see a colleague's name.
 - Display event timestamps, business timezone, request status and the next responsible approver. Distinguish actual tap times from corrections or estimated closures.
 - Test the workflows above across supported browser sizes, role scopes, retries and error states, in addition to the existing security and payroll test matrix. Product references do not replace requirements or local legal verification.
+
+## Quick edits and approvals
+
+Open **Employees → ⋮ → Quick edit** or open the employee profile. Choose one change and enter the reason. Department, designation and manager save directly. Home branch, shift and weekly off show a preview before confirmation. Transfers take effect today and require closed attendance, no blocking leave and no schedule starting today or later. Choose a future date after the latest schedule for a shift or weekly off. Use **Work branches** to assign additional locations together for the same dates. Use **Edit employee** to change other fields. Existing employees can save from any step.
+
+Use **Bulk actions** to apply one change to up to 50 selected employees. Review the current assignment, destination and date before applying. A changed assignment requires a fresh preview.
+
+In **Approvals → Quick review**, select eligible leave, leave cancellation, WFH, overtime or timesheet requests on the current page. Give a shared decision reason and approve together, or reject one. Open **Review** for full details or actions needing extra information. Reviewed leave and attendance corrections have history shortcuts. **Approval settings** opens leave routing for administrators with organization-wide leave setup permission. Use **Roles & permissions** for other reviewer access.

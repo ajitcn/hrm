@@ -80,6 +80,20 @@ final class PayrollInputController extends PayrollOrganizationController
             RecordQuery::positiveId($this->request->getGet('employee_id')),
         );
         $queue['canApproveNow'] = PayrollSubmission::allowed($scope, (int) auth()->id(), $permissions, 'payroll_input_review');
+        if ($canCreate && ! $locked && class_exists(\ZipArchive::class) && class_exists(\XMLWriter::class)) {
+            $batch = \App\Modules\Payroll\Services\PayrollBatch::pending($scope, (int) auth()->id());
+            if ($this->request->getGet('sheet') === '1') {
+                $grid = \App\Modules\Payroll\Services\PayrollBatch::grid($options, $this->request->getGet(), $path, $month->format('Y-m'));
+                $view['featureView'] = 'App\Modules\Payroll\Views\monthly_input_grid';
+                $view['pageTitle'] = 'Monthly adjustments · ' . $month->format('F Y') . ' · ' . $org['currency'];
+                return $this->page(compact('org', 'permissions', 'grid') + $view);
+            }
+            $view['secondaryRecordActions'][] = ['label' => 'Monthly worksheet', 'icon' => 'grid',
+                'href' => site_url($path) . '?month=' . $month->format('Y-m') . '&sheet=1'];
+            $queue['sheet'] = ['path' => "$path/batch", 'template' => site_url("$path/template"), 'errors' => site_url("$path/errors"),
+                'month' => $month->format('Y-m'), 'label' => $month->format('F Y') . ' · ' . $org['currency'],
+                'preview' => ($batch['month'] ?? '') === $month->format('Y-m') && $batch['currency'] === $org['currency'] ? $batch : null];
+        }
         $primary = $canCreate ? [
             'label' => $queue['editorTitle'], 'href' => '#new-payroll-input', 'icon' => 'plus', 'editor' => true,
         ] : null;

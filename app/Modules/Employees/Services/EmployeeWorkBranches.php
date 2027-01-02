@@ -20,6 +20,26 @@ final class EmployeeWorkBranches
     {
     }
 
+    public function assignMany(array $employee, bool $draft, int $actor, array $selected, string $start, string $end, string $reason, ?array $branches): void
+    {
+        if (! $selected) {
+            throw new DomainException('Choose at least one work branch.');
+        }
+        $ids = [];
+        foreach ($selected as $value) {
+            if (! is_scalar($value) || ! ctype_digit((string) $value) || (int) $value < 1) {
+                throw new DomainException('Choose valid work branches.');
+            }
+            $ids[(int) $value] = (int) $value;
+        }
+        ksort($ids);
+        (new Administration($this->db))->write(function () use ($employee, $draft, $actor, $ids, $start, $end, $reason, $branches): void {
+            foreach ($ids as $id) {
+                $this->assign($employee, $draft, $actor, null, $id, $start, $end, $reason, $branches);
+            }
+        });
+    }
+
     public function assign(array $employee, bool $draft, int $actor, ?int $revoke, ?int $branch, string $start, string $end, string $reason, ?array $branches = null): void
     {
         if ($reason === '' || mb_strlen($reason) > 200) {

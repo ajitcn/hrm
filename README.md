@@ -1,5 +1,7 @@
 # New Roots HRM
 
+For the workspace and staff leave update, back up the database and pause writes before switching versions. Run `php spark migrate --all` before serving requests. Confirm that `hr_leave_requests.staff_submitted_by` exists, PHP ZIP is available and `php tools/build-pwa.php --check` passes. See [delivery checks](docs/05-delivery-testing.md) before reopening access.
+
 The application includes the Super Admin workspace and employee self-service sign-in, Tap In/Tap Out, work summaries and recent sessions.
 
 ## Install New Roots MyHr

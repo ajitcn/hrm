@@ -75,6 +75,13 @@ final class EmployeeWorkBranchesController extends EmployeeRecordController
         } catch (DomainException) {
             return $this->denied();
         }
+        $selected = $this->request->getPost('branch_ids');
+        if (is_array($selected)) {
+            return $this->employeeChange($this->path($companyId, $employeeId, $draft), fn () => (new EmployeeWorkBranches(db_connect()))->assignMany(
+                $data['employee'], $draft, (int) auth()->id(), $selected, $this->input('starts_on'), $this->input('ends_on'),
+                $this->input('reason'), $data['employeeBranches'],
+            ), 'Work branches updated.');
+        }
         return $this->employeeChange($this->path($companyId, $employeeId, $draft), fn () => (new EmployeeWorkBranches(db_connect()))->assign(
             $data['employee'], $draft, (int) auth()->id(), $this->number('revoke'), $this->number('branch_id'),
             $this->input('starts_on'), $this->input('ends_on'), $this->input('reason'), $data['employeeBranches'],

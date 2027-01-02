@@ -53,7 +53,21 @@ final class PayrollWorkspace
             'Employee pay' => $employeeTools,
             'Reports & settings' => $cards,
         ];
-        return compact('metrics', 'links', 'groups', 'phases') + [
+        $checklist = [];
+        foreach ($guide['steps'] as $key => $step) {
+            $status = match ($key) {
+                'salaries' => $metrics['Needs review'] . ' linked employees flagged',
+                'attendance', 'reconcile' => $progress['lock'] ? 'Attendance locked' : 'Check exceptions',
+                'draft' => $progress['draft'] ? 'Draft captured' : 'Prepare draft',
+                'calculate' => $progress['calculation'] ? 'Calculation saved' : 'Calculate',
+                'approval' => $guide['locked'] ? 'Locked' : ($progress['final'] ? 'Awaiting decision' : 'Review proposal'),
+                'payment' => (! empty($progress['final']['settled_at']) ? 'Payment recorded' : 'Check payment')
+                    . (! empty($progress['final']['published_at']) ? ' · Published' : ' · Unpublished'),
+                default => 'Review',
+            };
+            $checklist[] = $step + ['status' => $step['href'] ? $status : 'Complete earlier steps', 'suggested' => $step === $next];
+        }
+        return compact('metrics', 'links', 'groups', 'phases', 'checklist') + [
             'month' => $this->month,
             'heading' => (new \DateTimeImmutable($this->month . '-01'))->format('F Y'),
             'status' => $guide['status'], 'detail' => $next['detail'],
@@ -98,6 +112,23 @@ final class PayrollWorkspace
     private function card(string $label, string $detail, string $icon, string $path, array $filters = [], string $anchor = ''): array
     {
         return compact('label', 'detail', 'icon') + ['href' => $this->url($path, $filters) . $anchor];
+    }
+
+    public function inputReview(array $entries): array
+    {
+        $seen = $duplicates = [];
+        $open = 0;
+        foreach ($entries as $entry) {
+            $open += (int) ($entry['state'] !== 'approved');
+            $key = implode(':', [$entry['employee_id'], $entry['category'], $entry['currency'], $entry['amount_minor']]);
+            $item = ['label' => $entry['reference'], 'url' => site_url($this->base . '/payroll/inputs/' . (int) $entry['id'])];
+            if (isset($seen[$key])) {
+                $duplicates[$key] ??= [$seen[$key]];
+                $duplicates[$key][] = $item;
+            }
+            $seen[$key] = $item;
+        }
+        return ['open' => $open, 'duplicates' => $duplicates, 'href' => $this->url('payroll/inputs')];
     }
 
     private function url(string $path, array $filters = []): string

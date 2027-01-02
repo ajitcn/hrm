@@ -12,7 +12,7 @@ final class LeaveRequestModel extends OrganizationScopedModel
         'portion', 'status', 'reason', 'request_key', 'created_at', 'reviewer_id', 'reviewed_at', 'review_reason',
         'cancel_reason', 'cancel_requested_at', 'cancel_reviewer_id', 'cancel_reviewed_at', 'cancel_review_reason',
         'route_primary', 'route_secondary', 'route_stage', 'first_reviewed_at', 'first_review_reason',
-        'escalation_user_id', 'escalation_hours', 'escalation_due_at',
+        'escalation_user_id', 'escalation_hours', 'escalation_due_at', 'staff_submitted_by',
     ];
 
     public function own(array $employee, ?int $requestId = null): array
@@ -136,6 +136,8 @@ final class LeaveRequestModel extends OrganizationScopedModel
             ->join('hr_employees e', 'e.id = hr_leave_requests.employee_id AND e.tenant_id = hr_leave_requests.tenant_id AND e.company_id = hr_leave_requests.company_id')
             ->join('hr_employees m', 'm.id = e.manager_id AND m.tenant_id = e.tenant_id AND m.company_id = e.company_id AND m.active = 1', 'left')
             ->where('e.user_id !=', $actor)
+            ->groupStart()->where('hr_leave_requests.staff_submitted_by', null)
+                ->orWhere('hr_leave_requests.staff_submitted_by !=', $actor)->groupEnd()
             ->whereIn('hr_leave_requests.status', $reviewed ? ['approved', 'rejected', 'cancelled'] : ['pending', 'cancel_pending']);
         if ($branches !== null) {
             $query->whereIn('hr_leave_requests.branch_id', $branches ?: [0])->whereIn('e.branch_id', $branches ?: [0]);

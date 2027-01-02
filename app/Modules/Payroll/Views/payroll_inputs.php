@@ -1,6 +1,9 @@
 <?php if ($queue === null): ?>
     <p class="card empty-state">Apply the one-time payroll inputs migration to open this workspace.</p>
 <?php else: ?>
+    <?php if (isset($queue['sheet'])): ?>
+        <?= view('App\Modules\Payroll\Views\payroll_batch', $queue['sheet'], ['saveData' => false]) ?>
+    <?php endif ?>
     <?php if ($queue['locked']): ?>
         <p class="card" role="status"><strong>Payroll locked.</strong> Use Filters to select an open month for new adjustments.</p>
     <?php endif ?>

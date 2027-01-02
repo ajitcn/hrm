@@ -158,6 +158,15 @@ check(str_contains($mixedReviewInbox, "#correction-request-{$selfCorrectionIds['
     && preg_match('~approvals\?type=correction"[^>]*>[^<]*<span>Attendance correction</span>.*?<strong>([0-9,]+)</strong>~s', $ownerOverview, $ownerCount)
     && (int) $ownerCount[1] >= 2,
     'Other-branch HR can track their own request without receiving a self-review link');
+check(str_contains($ownerOverview, 'class="correction-count">' . (int) $ownerCount[1] . '</strong>')
+    && strpos($ownerOverview, 'class="correction-alert"') < strpos($ownerOverview, 'class="org-overview org-dashboard"'),
+    'The dashboard correction alert matches the scoped inbox count above the overview');
+$personalDashboard = new App\Modules\Attendance\Controllers\EmployeeDashboardController();
+$initWork($personalDashboard);
+$personalHtml = $personalDashboard->index()->getBody();
+check(str_contains($personalHtml, 'My pending attendance corrections')
+    && str_contains($personalHtml, 'class="correction-count">' . count($selfReviewModel->pendingForOwner($workEmployee)) . '</strong>'),
+    'Employee dashboard counts personal pending corrections');
 check(! str_contains($mixedReviewInbox, "#review-correction-{$selfCorrectionIds['approved']}"),
     'An HR grant in another branch does not combine with the employee’s branch manager grant for self-review');
 try {
@@ -402,8 +411,30 @@ foreach ($reviewTargets as [$target, $targetId, $editorId]) {
     $initWork($target);
     check(str_contains($target->index($company)->getBody(), 'id="' . $editorId . '" data-record-editor'), "Deep link opens the scoped $editorId editor");
 }
+$quickIds = [];
+foreach ([1, 2] as $number) {
+    $quickIds[] = $inboxTimesheets->submit($workEmployee, $workRequester, [
+        'work_date' => $operationsToday, 'minutes' => '1', 'description' => 'Quick review ' . $number, 'request_key' => bin2hex(random_bytes(16)),
+    ], $operationsNow);
+}
+$quickMarkup = $teamInboxMarkup('timesheet');
+$selected = [];
+foreach ($quickIds as $quickId) {
+    check(preg_match('/name="selected\[\]" value="([a-f0-9]{64})">\s*<span><strong>Timesheet #' . $quickId . '<\/strong>/', $quickMarkup, $match) === 1,
+        'Quick review includes an eligible timesheet');
+    $selected[] = $match[1];
+}
 $previousMethod = $request->getMethod();
 $request->setMethod('POST');
+$batchData = ['type' => 'timesheet', 'decision' => 'approve', 'reason' => 'Synthetic batch review', 'selected' => $selected];
+$request->setGlobal('post', ['selected' => [$selected[0], 'invalid']] + $batchData);
+$approvalPage->decide($company);
+check($db->table('hr_timesheets')->whereIn('id', $quickIds)->where('status', 'pending')->countAllResults() === 2,
+    'Invalid selections cannot partially approve a batch');
+$request->setGlobal('post', $batchData);
+$approvalPage->decide($company);
+check($db->table('hr_timesheets')->whereIn('id', $quickIds)->where('status', 'approved')->countAllResults() === 2,
+    'One eligible reviewer completes both timesheets');
 $request->setGlobal('post', ['decision' => 'approved', 'reason' => 'Reviewed the synthetic inbox timesheet.']);
 $request->setHeader('X-HRM-Form', '1');
 $initWork($timesheetReview = new App\Modules\Work\Controllers\TeamTimesheetsController());

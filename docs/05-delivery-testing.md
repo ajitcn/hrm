@@ -1,5 +1,17 @@
 # Delivery, verification and release
 
+## Monthly payroll changes
+
+Run the complete SQLite and disposable MySQLi suites. Verify the Excel template round trip, self and cross-scope exclusions, invalid amounts, duplicate rows, preview expiry, stale references, draft-only creation, rollback and replay. Confirm the existing reference payroll totals still match. Compare the worksheet and downloaded branch figures with the locked source. Check that users without settlement rights cannot download the Excel register. Verify a real staging upload, mobile keyboard operation and simultaneous reviewers before production release. Existing statutory and bank release gates remain open until independently validated.
+
+## Workspace regression checks
+
+- Run the full admin smoke suite on SQLite and disposable MariaDB. Check the employee number workbook, cross-company selection, attendance matrix, staff leave submission, independent review and published payslip ZIP. Run the route audit, production controls, release dependencies, PHPUnit and JavaScript suites.
+- In a desktop browser, use Ctrl+K, pin a page, switch company, then return. Check menu permissions, branch filters, column preferences, unsaved edits and Back. Check quick employee creation and verify the source employee's personal information is never copied.
+- Check one eligible and one stale attendance session together. A rejected batch must leave both unchanged. Check a locked date and an unauthorized branch. Verify the team calendar does not reveal reasons or other branches.
+- On a phone check the employee shortcuts, drawer, offline notice, elapsed session clock, update reload and form protection. Verify real HTTPS staging separately from any local rehearsal.
+- Keep the leave submitter column and its history on rollback. If returning to older code, disable staff leave submissions and reviews of affected requests until independent review is enforced again. Prefer a forward fix.
+
 The [operations and payroll delivery guide](10-operations-delivery.md#verification) lists the new development fixtures and the MySQL, browser, and release checks still required.
 
 ## Organization overview
@@ -429,3 +441,7 @@ Run `php tools/build-pwa.php --check` and `node tests/pwa.mjs`. On an isolated H
 2. Verify the monthly email challenge, optional remembered sign-in, explicit sign-out and session expiry. Confirm a different account cannot see earlier records.
 3. Disconnect, open a nested workspace URL and verify the generic connection screen. Reconnect and retry. Check that only the connection screen and icon appear in the worker's cache. Confirm offline Tap In, Tap Out and other writes do not replay on reconnection.
 4. With an unsaved form open, deploy a second build. Check for an update, choose Later, then check manually and cancel the refresh. Confirm the form remains intact. Complete the form, update and verify the new version loads, including nested modules. Confirm the previous worker cache is removed without clearing cookies.
+
+## Single-level review and quick edits
+
+Run the full admin smoke suite with SQLite and a fresh disposable MySQL schema. It covers job edits, stale versions, out-of-scope and cyclic manager changes, multi-branch rollback, dated weekly off changes, historical approval routes and invalid bulk review selections. Check on a phone and desktop that Quick edit opens from the employee menu and profile, the active assignment field alone is required, preview and back return to the employee, and a declined or approved request drops out of the filtered inbox. Verify separate permissions for salary, leave and account access.

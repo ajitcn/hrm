@@ -32,19 +32,28 @@ final class LeaveWorkflow
         $this->attendance = new AttendanceLeaveDayModel($db);
     }
 
-    public function submit(array $employee, int $typeId, string $start, string $end, string $portion, string $reason, string $key, DateTimeImmutable $now): void
+    public function submit(array $employee, int $typeId, string $start, string $end, string $portion, string $reason, string $key, DateTimeImmutable $now, ?int $staff = null): void
     {
         $this->requireReason($reason);
         if (! preg_match('/\A[a-f0-9]{32}\z/', $key)) {
             throw new DomainException('Refresh the page and retry the leave request.');
         }
         $admin = new Administration($this->db);
-        $admin->write(function () use ($admin, $employee, $typeId, $start, $end, $portion, $reason, $key, $now): void {
+        $admin->write(function () use ($admin, $employee, $typeId, $start, $end, $portion, $reason, $key, $now, $staff): void {
             $current = $this->lockOwnEmployee($employee);
+            if ($staff !== null) {
+                $company = ['id' => $current['company_id'], 'tenant_id' => $current['tenant_id']];
+                $access = \App\Modules\Access\Services\AdminAccess::permissionsForBranch(
+                    \App\Modules\Access\Services\AdminAccess::organizationAccess($staff, $company), (int) $current['branch_id']);
+                if ($staff === (int) $current['user_id'] || (int) $employee['branch_id'] !== (int) $current['branch_id']
+                    || array_diff(['employees', 'leave'], $access) || ! array_intersect(['leave_manage', 'employee_leave_manage'], $access)) {
+                    throw new DomainException('Choose another employee within your leave administration scope.');
+                }
+            }
             $existing = $this->requests->byKey($current, $key);
             if ($existing !== null) {
                 if ((int) $existing['type_id'] === $typeId && $existing['start_date'] === $start && $existing['end_date'] === $end
-                    && $existing['portion'] === $portion && $existing['reason'] === $reason) {
+                    && $existing['portion'] === $portion && $existing['reason'] === $reason && (int) ($existing['staff_submitted_by'] ?? 0) === (int) $staff) {
                     return;
                 }
                 throw new DomainException('Refresh the form before submitting a different request.');
@@ -64,7 +73,11 @@ final class LeaveWorkflow
             $creditAllocation = $type['balance_required'] ? $rolling->allocation($current, $typeId, $allocation, $now) : [];
             $scope = $this->employeeScope($current);
             $route = (new LeaveRouting($this->db))->forSubmission($current, $typeId, $now);
+            if ($staff !== null && in_array($staff, array_map('intval', [$route['route_primary'], $route['route_secondary'], $route['escalation_user_id']]), true)) {
+                throw new DomainException('An assigned reviewer cannot submit this request. Ask another HR administrator.');
+            }
             $id = (int) $this->requests->insert($scope + [
+                'staff_submitted_by' => $staff,
                 'branch_id' => $current['branch_id'], 'type_id' => $typeId, 'start_date' => $start, 'end_date' => $end,
                 'units' => $units, 'timezone' => $current['timezone'], 'portion' => $portion,
                 'status' => 'pending', 'reason' => $reason, 'request_key' => $key, 'created_at' => Administration::now(),
@@ -73,7 +86,7 @@ final class LeaveWorkflow
             foreach ($allocation as $date => $dayUnits) {
                 $this->days->insert($scope + ['request_id' => $id, 'work_date' => $date, 'units' => $dayUnits, 'active_slot' => 1]);
             }
-            $admin->record((int) $current['user_id'], 'leave.requested', $id, $scope + ['branch_id' => $current['branch_id']], null,
+            $admin->record($staff ?? (int) $current['user_id'], 'leave.requested', $id, $scope + ['branch_id' => $current['branch_id']], null,
                 ['employee_id' => $current['id'], 'type_id' => $typeId, 'start_date' => $start, 'end_date' => $end, 'units' => $units]);
         });
     }
@@ -126,6 +139,9 @@ final class LeaveWorkflow
             $this->employees->lockForChange($scope, $employeeId);
             $employee = $this->employees->requireInOrganization($scope, $employeeId);
             $request = $this->requests->findScoped($scope, $requestId);
+            if ((int) ($request['staff_submitted_by'] ?? 0) === $actor) {
+                throw new DomainException('Another reviewer must decide a leave request you submitted.');
+            }
             (new LeaveReviewAccess($this->db, $company, $actor))->requireReview(
                 $employee, (int) $request['branch_id'], $this->employees->reportingManagerAccount($employee),
             );

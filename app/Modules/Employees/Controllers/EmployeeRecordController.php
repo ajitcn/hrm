@@ -14,6 +14,15 @@ use DomainException;
 
 abstract class EmployeeRecordController extends OrganizationController
 {
+    protected function transferBranches(array $org, ?array $allowed): ?array
+    {
+        $access = AdminAccess::organizationAccess((int) auth()->id(), $org);
+        foreach (['employees', 'branches', 'users'] as $permission) {
+            $allowed = AdminAccess::intersectBranches($allowed, AdminAccess::branchesFor($access, $permission));
+        }
+        return $allowed;
+    }
+
     protected function record(int $companyId, int $employeeId, string $permission = 'employees', bool $onboarding = false): array
     {
         [$org, $scope, $permissions, $employeeBranches] = $this->authorize($companyId, $permission);

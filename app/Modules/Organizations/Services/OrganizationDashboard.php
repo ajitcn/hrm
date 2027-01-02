@@ -59,6 +59,12 @@ final class OrganizationDashboard
             foreach ($daily['rows'] as $index => $row) {
                 $daily['rows'][$index]['employeeUrl'] = $todayAttendance['branchLinks'][$row['id']];
                 $daily['rows'][$index]['todayTotals'] = $todayAttendance['branchTotals'][$row['id']];
+                $daily['rows'][$index]['measureLinks'] = $todayAttendance['measureLinks'][$row['id']];
+                $daily['rows'][$index]['measureGroups'] = [
+                    'summary' => ['in' => 'Tapped in', 'out' => 'Tapped out', 'clocked-in' => 'Clocked in'],
+                    'details' => ['late' => 'Late', 'absent' => 'Absent', 'missing-out' => 'Missing Tap Out',
+                        'waiting' => 'Awaiting Tap In', 'half' => 'Half-day', 'pending' => 'Correction pending'],
+                ];
             }
             $settingsBranches = AdminAccess::branchesFor($access, 'branch_defaults') ?? [];
             $settingsBranch = in_array('settings', $access['company'], true) ? 0
@@ -70,8 +76,12 @@ final class OrganizationDashboard
         $metrics = $this->metrics($base, $scope, $access, $branchAccess, $branch, $selectedEmployees, $departmentRows, $approvals);
         $group = $branch === 0 ? 'All accessible branches' : $available[$branch]['name'];
         $periodLinks = [];
+        $listFilters = array_filter([
+            'attendance_status' => $todayAttendance['status'] ?? '',
+            'attendance_q' => $todayAttendance['search'] ?? '',
+        ], static fn (string $value): bool => $value !== '');
         foreach (self::PERIODS as $period) {
-            $periodLinks[$period] = "$base/overview?" . http_build_query(array_filter(['branch' => $branch, 'days' => $period]));
+            $periodLinks[$period] = "$base/overview?" . http_build_query(array_filter(['branch' => $branch, 'days' => $period]) + $listFilters);
         }
         return compact('metrics', 'daily', 'approvals', 'todayAttendance') + [
             'calendar' => $selectedLeave === [] ? null : (new DashboardCalendar($this->db))->upcoming(
@@ -83,6 +93,7 @@ final class OrganizationDashboard
             'payroll' => $this->payroll($org, $scope, $access, $base, $now),
             'deductionPlans' => $this->deductionPlans($org, $scope, $access, $branch, $actor, $now),
             'filters' => [
+                'listFilters' => $listFilters,
                 'branch' => $branch, 'branches' => $available, 'days' => $days, 'periods' => self::PERIODS,
                 'periodLinks' => $periodLinks, 'today' => $end->format('D, d-m-Y'),
                 'path' => "$base/overview", 'context' => $group, 'count' => (int) ($branch > 0) + (int) ($days !== 14),
@@ -164,7 +175,11 @@ final class OrganizationDashboard
             $rows[] = ['name' => ApprovalInboxPresenter::TYPES[$kind], 'count' => $count, 'width' => $count * 100 / max(1, $total),
                 'href' => "$base/approvals?" . http_build_query(['type' => $kind])];
         }
-        return compact('rows', 'total') + ['href' => "$base/approvals"];
+        return compact('rows', 'total') + [
+            'href' => "$base/approvals",
+            'correctionCount' => $counts['correction'] ?? 0,
+            'correctionUrl' => "$base/approvals?type=correction",
+        ];
     }
 
     private function metrics(

@@ -17,6 +17,12 @@
     <?php if ($types !== []): ?>
         <section class="card org-editor" id="request-leave" data-record-editor tabindex="-1">
             <h2><?= esc(workspace_text('Request leave')) ?></h2>
+            <details>
+                <summary>Available balances for <?= (int) $year ?></summary>
+                <?php foreach ($balanceRows as $balance): ?>
+                    <p><?= esc($balance['name']) ?> · <?= $balance['available'] === null ? 'No balance required' : esc($balance['available']) . ' days' ?></p>
+                <?php endforeach ?>
+            </details>
             <p class="muted">Weekly days off and holidays are excluded. Use separate requests for dates in different calendar years.</p>
             <?= form_open('my-leave', ['class' => 'stack'], ['year' => (string) $year, 'request_key' => $key]) ?>
                 <label><?= esc(workspace_text('Leave type')) ?><select name="type_id" required>

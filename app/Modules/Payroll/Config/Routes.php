@@ -33,6 +33,10 @@ $routes->group('organization', ['filter' => 'session'], static function (RouteCo
     $routes->post('(:num)/payroll/drafts/(:num)/calculation/(:num)/bangladesh/(:num)', $bangladesh . 'save/$1/$2/$3/$4');
     $inputs = '\App\Modules\Payroll\Controllers\PayrollInputController::';
     $routes->get('(:num)/payroll/inputs', $inputs . 'index/$1');
+    $batch = '\App\Modules\Payroll\Controllers\PayrollBatchController::';
+    $routes->post('(:num)/payroll/inputs/batch', $batch . 'submit/$1');
+    $routes->get('(:num)/payroll/inputs/template', $batch . 'template/$1');
+    $routes->get('(:num)/payroll/inputs/errors', $batch . 'errors/$1');
     $routes->post('(:num)/payroll/inputs', $inputs . 'create/$1');
     $routes->get('(:num)/payroll/inputs/(:num)', $inputs . 'detail/$1/$2');
     $routes->post('(:num)/payroll/inputs/(:num)', $inputs . 'change/$1/$2');
@@ -54,6 +58,7 @@ $routes->group('organization', ['filter' => 'session'], static function (RouteCo
     $routes->get('(:num)/payroll/final/(:num)/compare', '\App\Modules\Payroll\Controllers\PayrollMonthlyComparisonController::index/$1/$2');
     $routes->post('(:num)/payroll/final/(:num)', $final . 'change/$1/$2');
     $routes->get('(:num)/payroll/final/(:num)/register', '\App\Modules\Payroll\Controllers\PayrollRegisterController::download/$1/$2');
+    $routes->get('(:num)/payroll/final/(:num)/payslips', '\App\Modules\Payroll\Controllers\GeneratedPayslipController::archive/$1/$2');
     $bank = '\App\Modules\Payroll\Controllers\PayrollBankDeliveryController::';
     $routes->get('(:num)/payroll/bank-layouts', $bank . 'layouts/$1');
     $routes->post('(:num)/payroll/bank-layouts', $bank . 'propose/$1');

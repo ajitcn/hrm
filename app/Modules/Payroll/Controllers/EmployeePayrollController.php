@@ -111,6 +111,8 @@ final class EmployeePayrollController extends EmployeeRecordController
         $data['compensation'] = $presenter->overview($salaries, $profilesBySalary, $editors, $asOf);
         $data['compensation']['month'] = $asOf;
         $current = $profilesBySalary[$data['compensation']['salaryId']] ?? null;
+        $data['compensation']['baseline'] = $current && $canManage && ($current['currency'] ?? $currency) === $currency
+            ? $presenter->correction($current, 0, $asOf)['values'] : [];
         $editAction = null;
         $latest = $profiles[0] ?? null;
         if ($latest && $canManage) {

@@ -1,3 +1,10 @@
+<?php if (! empty($dashboard['approvals']['correctionCount'])): ?>
+    <?= view('components/correction_alert', [
+        'count' => $dashboard['approvals']['correctionCount'],
+        'label' => 'Pending attendance corrections',
+        'href' => $dashboard['approvals']['correctionUrl'],
+    ], ['saveData' => false]) ?>
+<?php endif ?>
 <div class="org-overview org-dashboard">
     <section class="card record-panel dashboard-snapshot">
         <?php ob_start(); ?>
@@ -17,6 +24,9 @@
                     'context' => '',
                 ], ['saveData' => false]) ?>
                 <form method="get" action="<?= esc($dashboard['filters']['path'], 'attr') ?>">
+                    <?php foreach ($dashboard['filters']['listFilters'] as $name => $value): ?>
+                        <input type="hidden" name="<?= esc($name, 'attr') ?>" value="<?= esc($value, 'attr') ?>">
+                    <?php endforeach ?>
                     <label>Branch
                         <select name="branch">
                             <option value="">All accessible branches</option>
@@ -64,6 +74,31 @@
         <?php endif ?>
     </section>
 
+    <nav class="overview-jumps" aria-label="Dashboard sections">
+        <?php if ($dashboard['todayAttendance'] !== null): ?>
+            <a href="#today-attendance">Today’s attendance</a>
+            <a href="#branch-attendance">By branch</a>
+        <?php endif ?>
+        <?php if ($dashboard['attendance'] !== null || $dashboard['leave'] !== null || $dashboard['workforce'] !== null || $dashboard['approvals'] !== null): ?>
+            <a href="#overview-charts">Charts</a>
+        <?php endif ?>
+        <?php if ($dashboard['calendar'] !== null): ?><a href="#overview-calendar">Holidays &amp; events</a><?php endif ?>
+        <?php if ($dashboard['payroll'] !== null): ?><a href="#overview-payroll">Final payroll</a><?php endif ?>
+        <?php if ($groups !== []): ?><a href="#overview-modules">All shortcuts</a><?php endif ?>
+    </nav>
+
+    <?php if ($dashboard['daily']['hasIssues'] ?? false): ?>
+        <a class="dashboard-alert" href="#branch-attendance">
+            <?= view('components/icon', ['icon' => 'clock'], ['saveData' => false]) ?>
+            <strong>Attendance follow-up · Snapshots</strong>
+            <span><?= $dashboard['daily']['exceptions']['waiting'] ?> awaiting Tap In</span>
+            <span><?= $dashboard['daily']['exceptions']['absent'] ?> absent</span>
+            <span><?= $dashboard['daily']['exceptions']['checkout'] ?> missing Tap Out</span>
+            <small>Coverage · <?= $dashboard['daily']['snapshotCount'] ?> of <?= $dashboard['daily']['branchCount'] ?> branches</small>
+            <?= view('components/icon', ['icon' => 'arrow'], ['saveData' => false]) ?>
+        </a>
+    <?php endif ?>
+
     <?php if ($dashboard['todayAttendance'] !== null): ?>
         <div class="dashboard-grid dashboard-attendance-grid">
             <?= view('App\Modules\Organizations\Views\dashboard_today_attendance', [
@@ -78,18 +113,6 @@
         </div>
     <?php endif ?>
 
-    <?php if ($dashboard['daily']['hasIssues'] ?? false): ?>
-        <a class="dashboard-alert" href="#branch-attendance">
-            <?= view('components/icon', ['icon' => 'clock'], ['saveData' => false]) ?>
-            <strong>Attendance follow-up</strong>
-            <span><?= $dashboard['daily']['exceptions']['waiting'] ?> awaiting Tap In</span>
-            <span><?= $dashboard['daily']['exceptions']['absent'] ?> absent</span>
-            <span><?= $dashboard['daily']['exceptions']['checkout'] ?> missing Tap Out</span>
-            <small>Snapshots from <?= $dashboard['daily']['snapshotCount'] ?> of <?= $dashboard['daily']['branchCount'] ?> branches</small>
-            <?= view('components/icon', ['icon' => 'arrow'], ['saveData' => false]) ?>
-        </a>
-    <?php endif ?>
-
     <?php if ($dashboard['deductionPlans'] !== []): ?>
         <?= view('components/record_collection', ['collection' => $dashboard['deductionPlans']['collection']], ['saveData' => false]) ?>
         <?php foreach ($dashboard['deductionPlans']['editors'] as $plan): ?>
@@ -102,7 +125,7 @@
     <?php endif ?>
 
     <?php if ($dashboard['attendance'] !== null || $dashboard['leave'] !== null || $dashboard['workforce'] !== null || $dashboard['approvals'] !== null): ?>
-        <div class="dashboard-grid">
+        <div class="dashboard-grid" id="overview-charts" tabindex="-1">
             <?php if ($dashboard['attendance'] !== null): ?>
                 <?= view('App\Modules\Organizations\Views\dashboard_trend', ['chart' => $dashboard['attendance']], ['saveData' => false]) ?>
             <?php endif ?>
@@ -131,7 +154,7 @@
     <?php endif ?>
 
     <?php if ($dashboard['payroll'] !== null): ?>
-        <section class="card record-panel dashboard-payroll">
+        <section class="card record-panel dashboard-payroll" id="overview-payroll" tabindex="-1">
             <?= view('components/record_toolbar', ['toolbar' => [
                 'heading' => 'Final payroll', 'meta' => $dashboard['payroll']['period'],
                 'controls' => view('components/record_action', ['recordAction' => [
@@ -143,7 +166,7 @@
     <?php endif ?>
 
     <?php if ($groups !== []): ?>
-        <div class="org-overview-groups">
+        <div class="org-overview-groups" id="overview-modules" tabindex="-1">
             <?php foreach ($groups as $heading => $modules): ?>
                 <section class="org-overview-group">
                     <h2><?= esc($heading) ?></h2>

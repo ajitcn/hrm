@@ -5,6 +5,8 @@ namespace App\Modules\Employees\Controllers;
 use App\Modules\Access\Services\AdminAccess;
 use App\Modules\Employees\Models\EmployeeDirectoryModel;
 use App\Modules\Employees\Services\EmployeeActionsPresenter;
+use App\Modules\Employees\Services\EmployeeBulkActions;
+use App\Modules\Employees\Services\EmployeeBulkDirectory;
 use App\Modules\Employees\Services\EmployeeDirectoryPresenter;
 use App\Modules\Employees\Services\EmployeeManagement;
 use App\Modules\Employees\Services\EmployeeOnboardingSalary;
@@ -68,6 +70,62 @@ final class EmployeeDetailsController extends EmployeeRecordController
                 'label' => 'Edit opening leave', 'onboardingStep' => 'attendance', 'quiet' => true, 'compact' => true,
             ] + $editAction;
         }
+        if (! $isDraft && $fullAdministration) {
+            if (in_array('attendance', $permissions, true)) {
+                $actionGroups['Attendance'][] = ['label' => 'Attendance register', 'icon' => 'calendar',
+                    'href' => site_url("organization/$companyId/attendance/register") . "?employee=$id"];
+            }
+            if (! empty($employee['leaveProfile']['action'])) {
+                $actionGroups['Attendance'][] = $employee['leaveProfile']['action'];
+            }
+            if (! empty($authorizedEmployee['user_id']) && in_array('users', $permissions, true)) {
+                $search = $employee['employee']['employee_number'] ?: $authorizedEmployee['name'];
+                $actionGroups['Account setup'][] = ['label' => 'Manage login access', 'icon' => 'key',
+                    'href' => site_url("$directoryPath/access-holders") . '?' . http_build_query(['q' => $search])];
+            }
+        }
+        $quick = null;
+        $staffLeave = null;
+        if ($employee['canQuickEdit'] && $authorizedEmployee['user_id'] && isset($employee['leaveProfile'])
+            && array_intersect(['leave_manage', 'employee_leave_manage'], $permissions)) {
+            $zone = new \DateTimeZone($timezones[$authorizedEmployee['branch_id']] ?? $org['timezone']);
+            $today = (new \DateTimeImmutable('today', $zone))->format('Y-m-d');
+            $staffLeave = ['types' => (new \App\Modules\Leave\Services\LeaveEligibility(db_connect()))->types(
+                $authorizedEmployee + ['timezone' => $zone->getName()], $today),
+                'today' => $today, 'portions' => \App\Modules\Leave\Services\LeaveSchedule::PORTIONS,
+                'path' => "$directoryPath/$id/request-leave", 'key' => bin2hex(random_bytes(16))];
+            if ($staffLeave['types']) {
+                $actionGroups['Attendance'][] = ['label' => 'Request leave', 'editor' => true, 'href' => '#staff-leave', 'icon' => 'calendar'];
+            }
+        }
+        $neighbors = $employee['jobLinks'] = [];
+        if ($employee['canQuickEdit']) {
+            $allowed = AdminAccess::branchesFor(AdminAccess::organizationAccess((int) auth()->id(), $org), 'employees');
+            $quick = (new EmployeeBulkDirectory())->options($scope, $permissions, $allowed, $authorizedEmployee);
+            $quick['form'] = ['operation' => isset($quick['operations']['branch']) ? 'branch' : array_key_first($quick['operations']),
+                'target' => null, 'date' => '', 'reason' => ''];
+            $quick['path'] = "$directoryPath/bulk/preview";
+            $quick['fields'] = ['employee_ids[]' => (string) $id, 'profile' => '1', 'job_version' => EmployeeBulkActions::jobVersion($authorizedEmployee)];
+            foreach (['Home branch' => 'branch', 'Department' => 'department', 'Designation' => 'designation', 'Reporting manager' => 'manager',
+                'Shift' => 'shift', 'Weekly off' => 'weekly_off'] as $caption => $field) {
+                if (isset($quick['operations'][$field])) {
+                    $employee['jobLinks'][$caption] = $field;
+                }
+            }
+        }
+        if (! $isDraft && $fullAdministration) {
+            $people = (new \App\Modules\Employees\Models\EmployeeModel())->activeReportingRoster($scope,
+                AdminAccess::branchesFor(AdminAccess::organizationAccess((int) auth()->id(), $org), 'employees'));
+            $index = array_search($id, array_map('intval', array_column($people, 'id')), true);
+            if ($index !== false) {
+                foreach (['Previous' => $index - 1, 'Next' => $index + 1] as $label => $position) {
+                    if (isset($people[$position])) {
+                        $neighbors[] = ['label' => $label, 'name' => $people[$position]['name'],
+                            'href' => site_url("$directoryPath/" . $people[$position]['id'])];
+                    }
+                }
+            }
+        }
         $startingSalaryEditor = null;
         if ($isDraft && $page['formData']['canEnterSalary']) {
             $startingSalaryEditor = [
@@ -105,10 +163,12 @@ final class EmployeeDetailsController extends EmployeeRecordController
             'pageDescription' => '',
             'primaryRecordAction' => ['label' => 'Employee directory', 'href' => site_url($directoryPath), 'quiet' => true],
             'record' => $employee,
+            'neighbors' => $neighbors,
+            'staffLeave' => $staffLeave,
             'formData' => $page['formData'],
             'actionGroups' => $actionGroups,
             'startingSalaryEditor' => $startingSalaryEditor,
-            'editAction' => $editAction,
+            'editAction' => $editAction, 'quick' => $quick,
             'invitationCode' => $invitationCode,
             'canCompleteSetup' => $isDraft && $fullAdministration,
             'setupEditors' => $setupEditors,

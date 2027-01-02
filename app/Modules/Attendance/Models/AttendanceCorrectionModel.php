@@ -107,6 +107,11 @@ final class AttendanceCorrectionModel extends OrganizationScopedModel
         return $query;
     }
 
+    public function pendingCountForOwner(array $employee): int
+    {
+        return $this->employee($employee)->where('status', 'pending')->countAllResults();
+    }
+
     public function pendingForOwner(array $employee): array
     {
         // Ownership allows tracking a request even if it needs a different reviewer.

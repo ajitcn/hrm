@@ -22,12 +22,19 @@ final class LeaveRouting
         $branch = (int) $employee['branch_id'];
         $date = $now->setTimezone(new DateTimeZone($employee['timezone']))->format('Y-m-d');
         $settings = (new LeaveRules($this->db))->effective($employee, $branch, $type, 'routing', $date)['settings'] ?? [];
-        $mode = $settings['mode'] ?? 'standard';
+        $mode = LeaveRules::submissionMode($settings['mode'] ?? 'standard');
         $primary = match ($mode) {
             'standard' => null,
             'named' => $settings['reviewer_id'],
             default => (new EmployeeModel($this->db))->reportingManagerAccount($employee),
         };
+        // A missing manager must leave the request visible to authorized reviewers.
+        if ($mode === 'manager' && ($primary === null || ! $this->eligible(
+            ['id' => $employee['company_id'], 'tenant_id' => $employee['tenant_id']], $employee, $primary,
+        ))) {
+            $mode = 'standard';
+            $primary = null;
+        }
         $secondary = $mode === 'two_stage' ? $settings['reviewer_id'] : null;
         $company = ['id' => $employee['company_id'], 'tenant_id' => $employee['tenant_id']];
         if ($mode !== 'standard' && ($primary === null || $primary === $secondary || ! $this->eligible($company, $employee, $primary)
@@ -107,6 +114,7 @@ final class LeaveRouting
             $field = $this->activeField($request, $request['status'] === 'cancel_pending');
             $other = $field === 'route_primary' ? $request['route_secondary'] : $request['route_primary'];
             if ($actor === (int) $employee['user_id'] || $reviewer === $actor || $reviewer === (int) $other
+                || (int) ($request['staff_submitted_by'] ?? 0) === $reviewer
                 || ! $this->eligible($company, $employee, $reviewer)
                 || ! (new LeaveReviewAccess($this->db, $company, $reviewer))->covers((int) $request['branch_id'])) {
                 throw new DomainException('Choose a different authorized reviewer for both the original and current branch.');

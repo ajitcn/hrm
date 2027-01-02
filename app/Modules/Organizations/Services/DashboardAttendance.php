@@ -79,11 +79,18 @@ final class DashboardAttendance
             ];
         }
         $branchLinks = [];
+        $measureLinks = [];
         foreach (array_keys($branchTotals) as $id) {
             $branchLinks[$id] = $url(['branch' => $id, 'days' => $days]);
+            // Branch totals cover everyone, even when the employee list has a search term.
+            foreach ($metricKeys as $key) {
+                $measureLinks[$id][$key] = $url(['branch' => $id, 'days' => $days, 'attendance_status' => $key]);
+            }
         }
         $dates = array_keys($localDays);
         return [
+            'measureLinks' => $measureLinks,
+            'resetList' => $url(array_diff_key($params, ['attendance_q' => true])),
             'metrics' => $metrics, 'branchLinks' => $branchLinks, 'branchTotals' => $branchTotals, 'branches' => $branches, 'branch' => $branch,
             'branchLabel' => $branches[$branch]['name'] ?? 'All attendance branches',
             'status' => $status, 'statusOptions' => $statusOptions, 'search' => $search,

@@ -24,9 +24,14 @@ final class EmployeeBulkActionsController extends EmployeeRecordController
         $actor = (int) auth()->id();
         $view = $this->request->getGet('view');
         $usable = is_array($preview) && $preview['actor'] === $actor && $preview['expires'] >= time()
-            && ($preview['allowedBranches'] ?? null) === $allowedBranches;
+            && ($preview['allowedBranches'] ?? null) === ($preview['operation'] === 'branch'
+                ? $this->transferBranches($org, $allowedBranches) : $allowedBranches);
         if ($view === 'preview' && $usable) {
-            $back = site_url(EmployeeBulkDirectory::path($path, ['view' => 'edit'] + ($preview['returnFilters'] ?? [])));
+            $back = $preview['profile'] ?? null;
+            $back = $back ? site_url("organization/$companyId/employees/$back") . '#quick-job' : site_url(EmployeeBulkDirectory::path($path, ['view' => 'edit'] + ($preview['returnFilters'] ?? [])));
+            if (isset($preview['directoryReturn'])) {
+                $back = site_url($preview['directoryReturn']);
+            }
             return $this->employeePage($data + ['review' => $directory->review($preview), 'reason' => $preview['reason'],
                 'token' => $preview['token'], 'back' => $back], 'bulk_actions');
         }
@@ -37,8 +42,7 @@ final class EmployeeBulkActionsController extends EmployeeRecordController
         if ($allowedBranches !== null) {
             $branches = array_intersect_key($branches, array_flip($allowedBranches));
         }
-        $destinations = array_filter($branches, static fn (array $branch): bool => $branch['archived_at'] === null);
-        $shifts = $read->shiftOptions($scope);
+        $options = $directory->options($scope, $permissions, $allowedBranches);
         $filters = EmployeeBulkDirectory::filters($this->request->getGet() ?? []);
         if (! isset($branches[$filters['branch'] ?? 0])) {
             unset($filters['branch']);
@@ -52,13 +56,7 @@ final class EmployeeBulkActionsController extends EmployeeRecordController
         $previous = $page > 1 ? site_url(EmployeeBulkDirectory::path($path, $searchFilters + ['page' => $page - 1])) : '';
         $next = count($rows) > $size && $page < 100000 ? site_url(EmployeeBulkDirectory::path($path, $searchFilters + ['page' => $page + 1])) : '';
         $activeFilterCount = count($searchFilters);
-        $operations = [];
-        if ($shifts !== []) {
-            $operations['shift'] = 'Schedule a shift change';
-        }
-        if ($destinations !== [] && array_diff(['branches', 'users'], $permissions) === []) {
-            $operations['branch'] = 'Transfer home branch today';
-        }
+        $operations = $options['operations'];
         $collection = $directory->selection(array_slice($rows, 0, $size), $branches, $draft, $operations !== []);
         $operation = isset($operations[$draft['operation'] ?? '']) ? $draft['operation'] : array_key_first($operations);
         $form = [
@@ -67,28 +65,59 @@ final class EmployeeBulkActionsController extends EmployeeRecordController
             'fields' => ['return_q' => $search, 'return_branch' => (string) $branch, 'return_page' => (string) $page],
         ];
 
-        return $this->employeePage($data + ['review' => null] + compact('branches', 'destinations', 'shifts', 'branch', 'search',
+        return $this->employeePage($data + ['review' => null] + $options + compact('branches', 'branch', 'search',
             'collection', 'page', 'previous', 'next', 'activeFilterCount', 'operations', 'form'), 'bulk_actions');
     }
 
     public function preview(int $companyId)
     {
         try {
-            [, $scope, $permissions, $allowedBranches] = $this->authorize($companyId, 'employees');
+            [$org, $scope, $permissions, $allowedBranches] = $this->authorize($companyId, 'employees');
         } catch (DomainException) {
             return $this->denied();
         }
         $path = "organization/$companyId/employees/bulk";
         $input = $this->request->getPost() ?? [];
+        $directoryReturn = null;
+        if (($input['directory'] ?? '') === '1' && ($input['operation'] ?? '') === 'branch') {
+            $fields = is_array($input['return_filters'] ?? null) ? $input['return_filters'] : [];
+            $safe = array_filter(array_intersect_key($fields, array_flip(['q', 'employee_number', 'branch', 'department', 'designation', 'status', 'probation', 'order_by'])),
+                static fn ($value) => is_string($value) && mb_strlen($value) <= 120);
+            $directoryReturn = EmployeeBulkDirectory::path("organization/$companyId/employees", $safe);
+        }
         $filters = EmployeeBulkDirectory::filters([
             'q' => $input['return_q'] ?? null, 'branch' => $input['return_branch'] ?? null, 'page' => $input['return_page'] ?? null,
         ]);
-        try {
-            $preview = (new EmployeeBulkActions(db_connect(), $allowedBranches))->preview($scope, (int) auth()->id(), $permissions, $input);
-        } catch (DomainException $error) {
-            return redirect()->to(site_url(EmployeeBulkDirectory::path($path, $filters)))->with('admin_error', $error->getMessage());
+        if (($input['operation'] ?? '') === 'branch') {
+            $allowedBranches = $this->transferBranches($org, $allowedBranches);
         }
-        session()->set($this->key($companyId), $preview + ['returnFilters' => $filters, 'allowedBranches' => $allowedBranches]);
+        $profile = ($input['profile'] ?? '') === '1' && is_array($input['employee_ids'] ?? null)
+            && count($input['employee_ids']) === 1 ? (int) ($input['employee_ids'][0] ?? 0) : 0;
+        try {
+            $service = new EmployeeBulkActions(db_connect(), $allowedBranches);
+            $file = $this->request->getFile('selection_xlsx');
+            if ($file && $file->getError() !== UPLOAD_ERR_NO_FILE) {
+                if (! $file->isValid() || $file->getSize() > 1048576 || strtolower($file->getClientExtension()) !== 'xlsx'
+                    || ! empty($input['employee_ids']) || $profile) {
+                    throw new DomainException('Choose an Excel file up to 1 MB or select employees manually, using only one method.');
+                }
+                $input['employee_ids'] = $service->spreadsheetSelection($scope, $file->getTempName());
+            }
+            $preview = $service->preview($scope, (int) auth()->id(), $permissions, $input);
+            if ($directoryReturn !== null) {
+                $preview['directoryReturn'] = $directoryReturn;
+            }
+            if ($profile && isset(EmployeeBulkActions::JOB[$preview['operation']])) {
+                $service->apply($scope, (int) auth()->id(), $permissions, $preview);
+                return redirect()->to(site_url("organization/$companyId/employees/$profile"))->with('admin_notice', 'Employee assignment updated.');
+            }
+        } catch (DomainException $error) {
+            if ($directoryReturn !== null) {
+                return redirect()->to(site_url($directoryReturn))->with('admin_error', $error->getMessage());
+            }
+            return redirect()->to($profile ? site_url("organization/$companyId/employees/$profile") . '#quick-job' : site_url(EmployeeBulkDirectory::path($path, $filters)))->with('admin_error', $error->getMessage());
+        }
+        session()->set($this->key($companyId), $preview + ['profile' => $profile, 'returnFilters' => $filters, 'allowedBranches' => $allowedBranches]);
 
         return redirect()->to(site_url($path) . '?view=preview');
     }
@@ -96,20 +125,24 @@ final class EmployeeBulkActionsController extends EmployeeRecordController
     public function apply(int $companyId)
     {
         try {
-            [, $scope, $permissions, $allowedBranches] = $this->authorize($companyId, 'employees');
+            [$org, $scope, $permissions, $allowedBranches] = $this->authorize($companyId, 'employees');
         } catch (DomainException) {
             return $this->denied();
         }
         $path = "organization/$companyId/employees/bulk";
         $preview = session()->get($this->key($companyId));
-        $return = EmployeeBulkDirectory::path($path, $preview['returnFilters'] ?? []);
+        if (($preview['operation'] ?? '') === 'branch') {
+            $allowedBranches = $this->transferBranches($org, $allowedBranches);
+        }
+        $return = ! empty($preview['profile']) ? "organization/$companyId/employees/" . $preview['profile'] : EmployeeBulkDirectory::path($path, $preview['returnFilters'] ?? []);
+        $return = $preview['directoryReturn'] ?? $return;
         return $this->employeeChange($path . '?view=preview', function () use ($preview, $scope, $permissions, $allowedBranches): void {
             $token = $this->request->getPost('token');
             if (! is_array($preview) || ! is_string($token) || ! hash_equals($preview['token'], $token)) {
                 throw new DomainException('Preview the changes before applying them.');
             }
             (new EmployeeBulkActions(db_connect(), $allowedBranches))->apply($scope, (int) auth()->id(), $permissions, $preview);
-        }, 'Bulk employee changes applied.', $return);
+        }, isset($preview['directoryReturn']) ? 'Home branch updated.' : (! empty($preview['profile']) ? 'Employee assignment updated.' : 'Bulk employee changes applied.'), $return);
     }
 
     private function key(int $companyId): string

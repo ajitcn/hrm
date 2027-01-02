@@ -15,6 +15,16 @@ final class AttendanceResolutionController extends OrganizationController
     {
         try {
             [$org, $scope, , $branches] = $this->authorize($companyId, 'attendance_review');
+            if ($this->input('batch') === '1') {
+                $redirect = redirect()->to(site_url("organization/$companyId/attendance/register") . '?view=grid');
+                try {
+                    (new AttendanceCorrections(db_connect()))->proposeBatch($org, $scope, $branches, (int) auth()->id(),
+                        $this->request->getPost('sessions'), $this->input('in'), $this->input('out'), $this->input('reason'));
+                    return $redirect->with('admin_notice', 'Selected corrections submitted.');
+                } catch (DomainException $error) {
+                    return $redirect->with('admin_error', $error->getMessage());
+                }
+            }
             $branch = $this->number('branch');
             $date = $this->input('date');
             if (! $branch || ($branches !== null && ! in_array($branch, $branches, true)) || ! AttendanceDates::validDate($date)) {

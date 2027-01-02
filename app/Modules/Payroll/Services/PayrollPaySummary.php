@@ -50,6 +50,9 @@ final class PayrollPaySummary
         $rows = [];
         $balances = [];
         $total = 0;
+        $gross = $deducted = $reimbursed = 0;
+        $warnings = [];
+        $branches = [];
         $balance = $final === null ? 'Before statutory' : 'Net pay';
         $format = static fn (int $amount): string => EmployeePayrollProfilePresenter::decimal($amount);
         foreach ($saved['rows'] as $key => $row) {
@@ -69,7 +72,28 @@ final class PayrollPaySummary
             }
             $amount = $calculated ? ($final ? $money['net'] : $money['beforeStatutory']) : null;
             $total += $amount ?? 0;
+            $branchId = (int) $row['branchId'];
+            $branches[$branchId] ??= [
+                'name' => $row['branch'], 'employees' => 0, 'checks' => 0,
+                'amounts' => ['Gross' => 0, 'Reimbursements' => 0, 'Deductions' => 0, $balance => 0],
+                'href' => site_url('organization/' . (int) $scope['company_id'] . '/payroll/preparation')
+                    . '?' . http_build_query(['month' => substr($month, 0, 7), 'view' => 'summary', 'branch' => $branchId]),
+            ];
+            $branches[$branchId]['employees']++;
+            if (! $calculated || $amount <= 0) {
+                $branches[$branchId]['checks']++;
+                $warnings[] = $row['name'] . ' · ' . $row['branch'] . ' · '
+                    . (! $calculated ? 'Not calculated' : ($amount < 0 ? 'Negative balance' : 'Zero balance'));
+            }
             if ($calculated) {
+                // Aggregate the saved amounts only. Never substitute current salary estimates.
+                $gross += $money['gross'];
+                $reimbursed += $money['reimbursements'];
+                $deducted += $money['deductions'] + ($money['statutory'] ?? 0);
+                $branches[$branchId]['amounts']['Gross'] += $money['gross'];
+                $branches[$branchId]['amounts']['Reimbursements'] += $money['reimbursements'];
+                $branches[$branchId]['amounts']['Deductions'] += $money['deductions'] + ($money['statutory'] ?? 0);
+                $branches[$branchId]['amounts'][$balance] += $amount;
                 $balances[$key] = [
                     'branch' => (int) $row['branchId'],
                     'gross' => $format($money['gross']),
@@ -91,16 +115,25 @@ final class PayrollPaySummary
                     $calculated ? $format($money['reimbursements']) : null,
                     $calculated ? $format($money['deductions'] + ($money['statutory'] ?? 0)) : null,
                     $calculated ? $format($amount) : ['badge' => ucfirst($row['state']), 'tone' => 'warning'],
+                    $calculated ? self::days((int) $line['leave_units']) : null,
+                    $calculated ? self::days((int) $line['absence_units']) : null,
                 ],
             ];
         }
 
+        foreach ($branches as $id => $item) {
+            $branches[$id]['amounts'] = array_map(EmployeePayrollProfilePresenter::decimal(...), $item['amounts']);
+        }
         return [
+            'branches' => $branches, 'currency' => $saved['currency'],
+            'warnings' => $warnings,
+            'totals' => array_map(static fn (int $value) => EmployeePayrollProfilePresenter::money($value, $saved['currency']),
+                ['Gross' => $gross, 'Reimbursements' => $reimbursed, 'Deductions' => $deducted, $balance => $total]),
             'balances' => $balances, 'balanceLabel' => $balance, 'runStatus' => $state,
             'counts' => ['Matching employees' => count($rows), $balance => EmployeePayrollProfilePresenter::money($total, $saved['currency'])],
             'collection' => [
                 'key' => 'payroll-summary', 'heading' => "$state · " . $saved['currency'], 'nameColumn' => 'Employee',
-                'columns' => ['Monthly salary', 'Payable days', 'Unpaid days', 'Gross', 'Reimbursements', 'Deductions', $balance],
+                'columns' => ['Monthly salary', 'Payable days', 'Unpaid days', 'Gross', 'Reimbursements', 'Deductions', $balance, 'Unpaid leave', 'Unpaid absence'],
                 'readOnly' => true, 'rows' => $rows, 'empty' => 'No saved employee records match this filter.',
             ],
         ];

@@ -37,7 +37,7 @@ final class EmployeeWorkbook
             [18, 16, 16, 16, 24, 32, 18, 19, 28, 22, 22, 36, 30, 24, 23]);
     }
 
-    public function rows(string $file, bool $managers = false): array
+    public function rows(string $file, bool $managers = false, bool $selection = false, ?array $template = null): array
     {
         if (! class_exists(ZipArchive::class)) {
             throw new DomainException('Enable PHP Zip to import Excel workbooks.');
@@ -58,7 +58,7 @@ final class EmployeeWorkbook
                     $strings[] = $this->cellText($item);
                 }
             }
-            return $this->worksheet($this->xml($zip, $sheetPath), $strings, $date1904, $managers);
+            return $this->worksheet($this->xml($zip, $sheetPath), $strings, $date1904, $managers, $selection, $template);
         } finally {
             $zip->close();
         }
@@ -77,9 +77,9 @@ final class EmployeeWorkbook
         throw new DomainException('Use a workbook with the employee template on its first worksheet.');
     }
 
-    private function worksheet(SimpleXMLElement $sheet, array $strings, bool $date1904, bool $managers): array
+    private function worksheet(SimpleXMLElement $sheet, array $strings, bool $date1904, bool $managers, bool $selection, ?array $template): array
     {
-        $headers = $managers ? self::MANAGER_HEADERS : self::DIRECTORY_HEADERS;
+        $headers = $template ?? ($selection ? ['Employee Number'] : ($managers ? self::MANAGER_HEADERS : self::DIRECTORY_HEADERS));
         $rows = [];
         $previous = 0;
         $hasHeader = false;
@@ -89,7 +89,7 @@ final class EmployeeWorkbook
                 throw new DomainException('Use sequential rows starting at row 1 in the employee template.');
             }
             $previous = $number;
-            $values = array_fill_keys(range('A', $managers ? 'B' : 'O'), '');
+            $values = array_fill_keys(range('A', chr(64 + count($headers))), '');
             $seen = [];
             foreach ($row->c as $cell) {
                 if ($cell->f->count() > 0) {
@@ -121,15 +121,21 @@ final class EmployeeWorkbook
                     throw new DomainException("Check duplicate cells on row $number.");
                 }
                 $seen[$ref[1]] = true;
-                $values[$ref[1]] = $ref[1] === 'G' && $number > 1
+                $values[$ref[1]] = $template === null && $ref[1] === 'G' && $number > 1
                     ? $this->date($value, $type, $date1904) : trim($value);
             }
 
             if ($number === 1) {
+                if ($template !== null && array_values($values) !== $headers) {
+                    throw new DomainException('Use the downloaded template and keep the column headings in order.');
+                }
                 if ($managers && array_map('strtolower', array_values($values)) !== array_map('strtolower', $headers)) {
                     throw new DomainException('Use Employee Number in A1 and Assigned To Employee Number in B1.');
                 }
-                if (! $managers && array_values($values) !== $headers) {
+                if ($selection && array_values($values) !== $headers) {
+                    throw new DomainException('Use Employee Number in A1 with one employee number per row.');
+                }
+                if (! $selection && ! $managers && array_values($values) !== $headers) {
                     throw new DomainException('Use the 15 employee directory headings in the order shown on the import page.');
                 }
                 $hasHeader = true;

@@ -53,6 +53,10 @@
                         <?php endforeach ?>
                     </select>
                 </label>
+                <label>Minimum net change (%)
+                    <input type="number" min="1" max="1000" name="variance" value="<?= esc((string) $comparison['filters']['variance'], 'attr') ?>" placeholder="Any change">
+                    <small>Increases or decreases for continuing employees with positive prior net pay.</small>
+                </label>
                 <div class="workspace-actions">
                     <button type="submit">Apply filters</button>
                     <?php if ($comparison['activeCount'] > 0): ?>

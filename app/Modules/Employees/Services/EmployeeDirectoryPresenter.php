@@ -20,7 +20,7 @@ final class EmployeeDirectoryPresenter
 {
     private const STATUSES = ['Active', 'Notice period', 'Inactive', 'Exited', 'Ready to invite', 'Invitation pending', 'Invitation expired', 'Invitation cancelled'];
 
-    private function newestFirst(array &$records, array $events): void
+    private function orderByCreation(array &$records, array $events, bool $oldestFirst): void
     {
         $created = [];
         foreach ($events as $event) {
@@ -36,7 +36,12 @@ final class EmployeeDirectoryPresenter
             $key = ($draft ? 'draft-' : 'employee-') . $row['id'];
             return $created[$key] ?? ['', (int) $row['id'], (int) $draft];
         };
-        usort($records, static fn (array $a, array $b): int => $order($b) <=> $order($a));
+        usort($records, static function (array $a, array $b) use ($order, $oldestFirst): int {
+            $left = $order($a);
+            $right = $order($b);
+            // Keep records without creation history below dated records in either direction.
+            return (($left[0] === '') <=> ($right[0] === '')) ?: ($oldestFirst ? $left <=> $right : $right <=> $left);
+        });
     }
 
     /** Prepare directory display data after the controller has resolved access and fetched records. */
@@ -74,7 +79,18 @@ final class EmployeeDirectoryPresenter
         $targetId = $record !== null && ! $record['isDraft'] ? (int) $record['id'] : null;
         $managerOptions = (new ReportingLine($employees))->managerOptions($targetId);
         $employeeNames = array_column($employees, 'name', 'id');
+        $templates = [];
+        if ($canManageEmployees && $canCreateEmployee && $record === null) {
+            foreach ($employees as $source) {
+                if ($source['active']) {
+                    $templates[] = ['label' => $source['name'], 'fields' => json_encode(array_intersect_key($source,
+                        array_flip(['branch_id', 'department_id', 'designation_id'])), JSON_THROW_ON_ERROR)];
+                }
+            }
+        }
+        $draftBranches = array_filter($branches, static fn ($branch) => $branch['archived_at'] === null);
         $formData = compact('action', 'branches', 'catalog', 'available', 'managerOptions');
+        $formData += compact('templates', 'draftBranches');
         if ($canManagePayroll && isset($data['startingPeriod'])) {
             $stored = json_decode($data['startingSalary']['starting_profile'] ?? '{}', true, flags: JSON_THROW_ON_ERROR);
             $values = $stored['applicability'] ?? [];
@@ -129,9 +145,6 @@ final class EmployeeDirectoryPresenter
             'canViewPerformance' => ModuleActionAccess::allows($permissions, 'performance', 'view', false),
         ];
         $records = array_merge($employees, $onboarding);
-        if ($record === null) {
-            $this->newestFirst($records, $data['creationEvents'] ?? []);
-        }
         $departmentLabels = [0 => 'Unassigned'];
         $designationLabels = [0 => 'Unassigned'];
         foreach ($catalog as $item) {
@@ -152,6 +165,13 @@ final class EmployeeDirectoryPresenter
             }
         }
         $filterOptions = [
+            'order_by' => [
+                'created_asc' => 'Created at · Oldest first',
+                'employee_number_asc' => 'Employee number · Ascending',
+                'employee_number_desc' => 'Employee number · Descending',
+                'name_asc' => 'Name · A to Z',
+                'name_desc' => 'Name · Z to A',
+            ],
             'branch' => $branchNames,
             'department' => $departmentLabels,
             'designation' => $designationLabels,
@@ -166,13 +186,24 @@ final class EmployeeDirectoryPresenter
             $value = $query[$key] ?? '';
             $filters[$key] = is_string($value) && isset($options[$value]) ? $value : '';
         }
+        $sort = $filters['order_by'];
+        if ($record === null) {
+            $this->orderByCreation($records, $data['creationEvents'] ?? [], $sort === 'created_asc');
+        }
         $appliedFilters = array_filter($filters, static fn (string $value): bool => $value !== '');
+        $transferScope = array_key_exists('transferScope', $data) ? $data['transferScope'] : [];
+        $destinations = array_intersect_key($branchNames, array_flip($activeBranchIds));
+        if ($transferScope !== null) {
+            $destinations = array_intersect_key($destinations, array_flip($transferScope));
+        }
+        $transferEditor = null;
         $activeFilterCount = count($appliedFilters);
         $searchFilters = array_diff_key($appliedFilters, ['q' => '']);
         $filterChips = [];
         foreach ($appliedFilters as $key => $value) {
             $label = match ($key) {
                 'q' => 'Search',
+                'order_by' => 'Order by',
                 'employee_number' => 'Employee number',
                 default => ucfirst($key),
             };
@@ -268,6 +299,7 @@ final class EmployeeDirectoryPresenter
             $profileDialogId = $recordKey . '-profile';
             $editDialogId = $recordKey . '-edit';
             $hasSchedule = $canManageEmployees && ($isDraft || (bool) $employee['active']);
+            $canQuickEdit = $canManageEmployees && ! $isDraft && $employee['active'] && $data['actorId'] !== (int) $employee['user_id'];
             $canManageLocation = ($isDraft || ($employee['active'] && $data['actorId'] !== (int) $employee['user_id']))
                 && in_array($branchId, $activeBranchIds, true) && array_key_exists('locationBranchIds', $data)
                 && ($data['locationBranchIds'] === null || in_array($branchId, $data['locationBranchIds'], true));
@@ -296,6 +328,7 @@ final class EmployeeDirectoryPresenter
                 'profileDialogId',
                 'editDialogId',
                 'hasSchedule',
+                'canQuickEdit',
                 'canManageLocation',
             );
             if ($record !== null) {
@@ -350,8 +383,33 @@ final class EmployeeDirectoryPresenter
                 $row['hasPhoto'] = isset($data['photoOwners'][$ownerType][$employee['id']]);
                 $row['photoUrl'] = $row['hasPhoto'] ? site_url($detailPath . '/photo/image') : base_url(EmployeePhoto::DEFAULT_IMAGE);
                 $row['shortcuts'] = $actionPresenter->shortcuts($row, $actionPermissions, $base);
+                if ($canQuickEdit && isset($destinations[$branchId]) && count($destinations) > 1) {
+                    $id = (int) $employee['id'];
+                    $selected = ($query['transfer'] ?? '') === (string) $id;
+                    $row['transferLink'] = [
+                        'href' => ($selected ? '' : site_url($action) . '?' . http_build_query($appliedFilters + ['transfer' => $id])) . '#home-branch',
+                        'id' => $id, 'source' => $branchId, 'name' => $employee['name'], 'branch' => $branchName,
+                    ];
+                    if ($selected || $transferEditor === null) {
+                        $transferEditor = [
+                            'selected' => $selected ? $row['transferLink'] : null,
+                            'options' => $destinations, 'path' => "$action/bulk/preview",
+                            'hidden' => ['operation' => 'branch', 'directory' => '1', 'return_filters' => $appliedFilters],
+                        ];
+                    }
+                }
             }
             $directory[] = $row;
+        }
+        if ($sort !== '' && $sort !== 'created_asc') {
+            $field = str_starts_with($sort, 'name_') ? 'name' : 'employee_number';
+            $direction = str_ends_with($sort, '_desc') ? -1 : 1;
+            // Stable sorting retains newest-first ties, including unnumbered drafts.
+            usort($directory, static function (array $a, array $b) use ($field, $direction): int {
+                $left = trim((string) $a['employee'][$field]);
+                $right = trim((string) $b['employee'][$field]);
+                return (($left === '') <=> ($right === '')) ?: $direction * strnatcasecmp($left, $right);
+            });
         }
 
         return compact(
@@ -363,6 +421,7 @@ final class EmployeeDirectoryPresenter
             'filterChips',
         ) + $actionPermissions + [
             'directoryTotal' => count($records),
+            'transferEditor' => $transferEditor,
             'statusLinks' => $record === null ? $this->statusLinks($action, $appliedFilters, $statusCounts) : [],
             'activeFilterCount' => $activeFilterCount,
             'hasFilters' => $activeFilterCount > 0,

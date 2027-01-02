@@ -1,4 +1,4 @@
-<section class="card record-panel dashboard-calendar">
+<section class="card record-panel dashboard-calendar" id="overview-calendar" tabindex="-1">
     <?= view('components/record_toolbar', ['toolbar' => [
         'heading' => 'Holidays & events', 'meta' => 'Next 30 days · ' . $calendar['count'] . ' scheduled',
         'controls' => view('components/record_action', ['recordAction' => [

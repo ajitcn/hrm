@@ -15,40 +15,13 @@
         <?php if ($collection['rows'] !== [] && $operations !== []): ?>
             <section class="card bulk-change-details">
                 <h2>Change details</h2>
-                <?= form_open($path . '/preview', ['id' => 'employee-bulk-preview', 'class' => 'stack', 'data-employee-bulk-form' => ''], $form['fields']) ?>
-                    <div class="bulk-fields">
-                        <label>Action
-                            <select name="operation" required>
-                                <?php foreach ($operations as $key => $label): ?>
-                                    <option value="<?= esc($key, 'attr') ?>"<?= $form['operation'] === $key ? ' selected' : '' ?>><?= esc($label) ?></option>
-                                <?php endforeach ?>
-                            </select>
-                        </label>
-                        <?php if (isset($operations['shift'])): ?>
-                            <label data-bulk-operation="shift">New shift
-                                <select name="shift_id">
-                                    <option value="">Choose a shift</option>
-                                    <?php foreach ($shifts as $shift): ?>
-                                        <option value="<?= (int) $shift['id'] ?>"<?= $form['operation'] === 'shift' && (int) $form['target'] === (int) $shift['id'] ? ' selected' : '' ?>><?= esc($shift['name']) ?></option>
-                                    <?php endforeach ?>
-                                </select>
-                            </label>
-                            <label data-bulk-operation="shift">Effective date
-                                <input type="text" data-date-picker="date" name="effective_date" value="<?= esc($form['date'], 'attr') ?>">
-                            </label>
-                        <?php endif ?>
-                        <?php if (isset($operations['branch'])): ?>
-                            <label data-bulk-operation="branch">Destination branch
-                                <select name="branch_id">
-                                    <option value="">Choose a branch</option>
-                                    <?php foreach ($destinations as $target): ?>
-                                        <option value="<?= (int) $target['id'] ?>"<?= $form['operation'] === 'branch' && (int) $form['target'] === (int) $target['id'] ? ' selected' : '' ?>><?= esc($target['name']) ?></option>
-                                    <?php endforeach ?>
-                                </select>
-                            </label>
-                        <?php endif ?>
-                    </div>
-                    <label>Reason<input name="reason" maxlength="200" value="<?= esc($form['reason'], 'attr') ?>" required></label>
+                <?= form_open_multipart($path . '/preview', ['id' => 'employee-bulk-preview', 'class' => 'stack', 'data-employee-bulk-form' => ''], $form['fields']) ?>
+                    <?= view('App\Modules\Employees\Views\assignment_fields', compact('targets', 'operations', 'captions', 'form'), ['saveData' => false]) ?>
+                    <details>
+                        <summary>Choose employees from Excel</summary>
+                        <p>Put Employee Number in A1 and up to 50 employee numbers below it as text. Leave other columns and the manual selection empty. The chosen change applies to every matching employee after preview.</p>
+                        <label>Employee numbers (.xlsx)<input type="file" accept=".xlsx" name="selection_xlsx"></label>
+                    </details>
                 <?= form_close() ?>
             </section>
         <?php elseif ($operations === []): ?>

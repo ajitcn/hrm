@@ -18,7 +18,7 @@
 <?php ob_start(); ?>
     <details class="filter-panel">
         <?= view('components/filter_summary', ['activeFilterCount' => $activeFilterCount], ['saveData' => false]) ?>
-        <?= form_open($path, ['method' => 'get', 'aria-label' => 'Filter attendance'], $calendar ? ['view' => 'calendar'] : []) ?>
+        <?= form_open($path, ['method' => 'get', 'aria-label' => 'Filter attendance'], $calendar ? ['view' => 'calendar'] : (isset($matrix) ? ['view' => 'grid'] : [])) ?>
             <label>From <input type="text" data-date-picker="date" name="from" value="<?= esc($filters['from'], 'attr') ?>" required></label>
             <label>To <input type="text" data-date-picker="date" name="to" value="<?= esc($filters['to'], 'attr') ?>" required></label>
             <label>Branch
@@ -60,7 +60,13 @@
         <?= form_close() ?>
     </details>
 <?php $filterControls = ob_get_clean(); ?>
-<?php if ($calendar): ?>
+<?php if (isset($matrix)): ?>
+    <section class="card record-panel">
+        <?= view('components/record_toolbar', ['toolbar' => ['heading' => 'Monthly attendance', 'controls' => $viewTabs . $filterControls]], ['saveData' => false]) ?>
+        <?= view('App\Modules\Attendance\Views\attendance_matrix', $matrix, ['saveData' => false]) ?>
+        <?= view('components/pager', $pager, ['saveData' => false]) ?>
+    </section>
+<?php elseif ($calendar): ?>
     <section class="card record-panel attendance-calendar">
         <?= view('components/record_toolbar', ['toolbar' => [
             'heading' => 'Attendance calendar', 'meta' => $team ? $periodLabel . ' · ' . $selectionLabel : $collection['meta'],

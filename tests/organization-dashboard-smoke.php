@@ -89,6 +89,13 @@ $request->setGlobal('get', ['branch' => (string) $subjectBranch, 'days' => '30']
 $overviewPage = new App\Modules\Organizations\Controllers\Organization();
 $initWork($overviewPage);
 $html = $overviewPage->overview($company)->getBody();
+check(str_contains($html, '<details class="branch-breakdown">')
+    && strpos($html, 'data-branch-measure="clocked-in"') < strpos($html, '<details class="branch-breakdown">')
+    && strpos($html, 'data-branch-measure="pending"') > strpos($html, '<details class="branch-breakdown">'),
+    'Branch cards start with tap totals and keep extra attendance statuses in the expandable breakdown');
+check(str_contains($html, 'href="#overview-calendar"') && str_contains($html, 'id="overview-calendar"')
+    && str_contains($html, 'href="#overview-payroll"') && str_contains($html, 'id="overview-payroll"'),
+    'Overview navigation targets the available calendar and payroll sections');
 check(str_contains($html, 'Attendance trend') && str_contains($html, 'Headcount by department')
     && str_contains($html, 'dashboard-period') && ! str_contains($html, 'class="filter-context"')
     && str_contains($html, 'dashboard-calendar') && str_contains($html, 'id="branch-attendance"')
@@ -136,6 +143,10 @@ $live = $overview->build($overviewOrg, $attendanceScope,
     App\Modules\Access\Services\AdminAccess::organizationAccess($overviewActor, $overviewOrg),
     $overviewActor, ['attendance_status' => 'late', 'attendance_q' => 'Synthetic dashboard late'], $liveDate)['todayAttendance'];
 $liveCounts = array_column($live['metrics'], 'count', 'label');
+check(array_keys($live['measureLinks']) === [$subjectBranch]
+    && str_ends_with($live['measureLinks'][$subjectBranch]['late'], "branch=$subjectBranch&days=14&attendance_status=late#today-attendance")
+    && str_ends_with($live['resetList'], '?days=14#today-attendance'),
+    'Branch totals link to the full authorized status list without retaining a partial employee search');
 $liveRows = $live['collection']['rows'];
 check($liveCounts['Tapped in'] === 1 && $liveCounts['Tapped out'] === 1 && $liveCounts['Late arrival'] === 1
     && isset($liveCounts['Awaiting Tap In'], $liveCounts['Correction pending'])

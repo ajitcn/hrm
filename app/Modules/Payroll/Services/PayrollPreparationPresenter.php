@@ -74,6 +74,10 @@ final class PayrollPreparationPresenter
             $rows[] = $this->employeeRow($person, $month, ($balance['branch'] ?? null) === (int) $person['branch_id'] ? $balance : null);
         }
         return [
+            'amountBasis' => isset($summary['balanceLabel']) ? 'Saved payroll' : 'Full-month estimate',
+            'amountHint' => isset($summary['balanceLabel'])
+                ? 'Monthly salary shows fixed pay. Deductions and the balance come from the saved run. A dash means no matching amount.'
+                : 'Estimated net uses fixed pay and configured deductions. Attendance, loans and one-time entries can change actual pay.',
             'counts' => [
                 'All records' => $counts['employees'] + $counts['drafts'],
                 'Linked employees' => $counts['employees'], 'Login not linked' => $counts['drafts'],
@@ -172,6 +176,24 @@ final class PayrollPreparationPresenter
             $statuses['other-review'] = 'Other checks';
         }
         $selection = $query + ['q' => $filters['q'], 'status' => $filters['status']];
+        $periodLinks = [];
+        foreach (['Previous' => '-1 month', 'Next' => '+1 month'] as $direction => $interval) {
+            $target = $month->modify($interval)->format('Y-m');
+            if ($filters['view'] !== 'summary' && PayrollPreparation::month($target, $month->getTimezone())) {
+                $periodLinks[] = [
+                    'label' => $direction . ' month', 'month' => display_month($target), 'previous' => $direction === 'Previous',
+                    'href' => site_url($this->path) . '?' . http_build_query(['month' => $target] + $selection),
+                ];
+            }
+        }
+        $review = null;
+        if ($filters['view'] === 'inputs') {
+            $issues = $content['counts']['Salary missing'] + $content['counts']['Other checks'];
+            if ($issues > 0 && $filters['status'] !== 'attention') {
+                $review = ['count' => $issues, 'href' => site_url($this->path) . '?'
+                    . http_build_query(['status' => 'attention'] + $selection) . '#payroll-preparation-records'];
+            }
+        }
         $labels = [
             'branch' => $branches[$branch]['name'] ?? '',
             'q' => $filters['q'],
@@ -206,6 +228,8 @@ final class PayrollPreparationPresenter
             }
         }
         return $content + [
+            'periodLinks' => $periodLinks, 'review' => $review,
+            'searchFields' => array_map('strval', array_diff_key($selection, ['q' => true])),
             'employeeInputs' => $filters['view'] === 'inputs', 'chips' => $chips, 'selectedMetric' => $selectedMetric,
             'path' => $this->path, 'period' => $query, 'label' => $month->format('F Y'), 'tabs' => $tabs,
             'metricLinks' => $metricLinks, 'metricTones' => $metricTones,

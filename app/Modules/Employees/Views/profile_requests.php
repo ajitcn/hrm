@@ -83,6 +83,7 @@
                     <p class="muted">Approval applies the requested values to the employee profile.</p>
                 <?php endif ?>
                 <?= view('App\Modules\Employees\Views\profile_request_comparison', ['fields' => $row['fields']], ['saveData' => false]) ?>
+                <label>Reason (required to reject)<input name="reason" maxlength="200"></label>
                 <div class="workspace-actions">
                     <button name="decision" value="approved" type="submit">Approve changes</button>
                     <button name="decision" value="rejected" type="submit" class="quiet">Reject request</button>

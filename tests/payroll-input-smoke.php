@@ -38,6 +38,53 @@ check($inputService->create($attendanceScope, $reviewer, $instantInput) === $ins
 $request->setGlobal('get', ['month' => '2001-07']);
 $initWork($inputController);
 $list = $inputController->index($company)->getBody();
+if (class_exists(ZipArchive::class) && class_exists(XMLWriter::class)) {
+    check(str_contains($list, 'Import monthly adjustments'), 'Open month offers a draft-only import');
+    $request->setGlobal('get', ['month' => '2001-07', 'sheet' => '1', 'find' => 'PAY-MAY']);
+    $gridHtml = $inputController->index($company)->getBody();
+    check(str_contains($gridHtml, 'data-adjustment-grid') && str_contains($gridHtml, 'PAY-MAY'), 'Numbered employees can be located on the worksheet');
+    $request->setGlobal('get', ['month' => '2001-07']);
+    $batchPage = new App\Modules\Payroll\Controllers\PayrollBatchController();
+    $initWork($batchPage);
+    $request->setMethod('POST')->setGlobal('post', ['operation' => 'manual', 'month' => '2001-07',
+        'entries' => [['PAY-MAY', '', '12.50', '', 'Sample adjustment']]]);
+    check(str_contains($batchPage->submit($company)->getHeaderLine('Location'), '#batch-preview'), 'Worksheet preview returns to the input list');
+    $request->setMethod('GET');
+    check(str_contains($inputController->index($company)->getBody(), 'Sample adjustment')
+        && ! $inputModel->monthEvidence($attendanceScope, '2001-07-01'), 'Preview does not commit a draft');
+    check(App\Modules\Payroll\Services\PayrollBatch::pending($attendanceScope, $reviewer) === null,
+        'A different actor cannot reuse the session preview');
+    session()->remove('payroll_sheet');
+    $batchService = new App\Modules\Payroll\Services\PayrollBatch($db);
+    $headers = App\Modules\Payroll\Services\PayrollBatch::HEADERS;
+    $sheetBytes = (new App\Modules\Reports\Services\ExcelReport())->render($headers,
+        [['PAY-MAY', '10.05', '20.25', '', 'Synthetic input']]);
+    $fixture = tempnam(WRITEPATH, 'sheet-test-');
+    try {
+        file_put_contents($fixture, $sheetBytes);
+        $batchRows = (new App\Modules\Employees\Services\EmployeeWorkbook())->rows($fixture, template: $headers);
+    } finally {
+        unlink($fixture);
+    }
+    $reviewSheet = fn (array $rows): array => $batchService->preview($attendanceScope, $payrollAuthor, '2001-09', 'INR', $rows);
+    $batchPreview = $reviewSheet($batchRows);
+    check(! $batchPreview['errors'] && count($batchPreview['items']) === 2
+        && $batchPreview['totals']['Bonus'] === 'INR 20.25', 'Excel preview matches employee and preserves exact amounts');
+    check($reviewSheet([...$batchRows, ...$batchRows])['errors'] !== [], 'Duplicate employee rows are rejected');
+    check($reviewSheet([['Employee Number' => 'MISSING'] + $batchRows[2]])['errors'] !== [], 'Unknown employees fail closed');
+    check($reviewSheet([['Bonus' => '1.234'] + $batchRows[2]])['errors'] !== [], 'Fractional minor units are rejected');
+    $db->transBegin();
+    try {
+        $batchService->apply($attendanceScope, $payrollAuthor, $batchPreview);
+        $batchEvidence = $inputModel->monthEvidence($attendanceScope, '2001-09-01');
+        check(count($batchEvidence) === 2 && array_unique(array_column($batchEvidence, 'state')) === ['draft'],
+            'Batch inputs are drafts and preserve the existing review path');
+        $expectInputFailure(fn () => $batchService->apply($attendanceScope, $payrollAuthor, $batchPreview), 'Replaying the sheet is refused');
+    } finally {
+        $db->transRollback();
+    }
+    check(! $inputModel->monthEvidence($attendanceScope, '2001-09-01'), 'Batch respects transaction rollback');
+}
 check(str_contains($list, 'No one-time adjustments for July 2001')
     && str_contains(html_entity_decode($list), '/payroll/salaries?month=2001-07'), 'Empty adjustments link to the selected salary month');
 $request->setGlobal('get', ['month' => '2001-07', 'q' => 'no matching adjustment']);

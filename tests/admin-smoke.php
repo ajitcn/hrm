@@ -2085,6 +2085,28 @@ check($leaveBalances->available($staffRecord, $leaveType, $leaveYear) === 7
     'Approved cancellation returns the balance once and reverses the attendance allocation');
 check(str_contains($organization->section($company, 'leave')->getBody(), 'Synthetic cancellation approved'),
     'The branch manager can see the cancellation decision in the reviewed inbox');
+$db->transBegin();
+try {
+    $staffKey = bin2hex(random_bytes(16));
+    $staffDate = $leaveStart->format('Y-m-d');
+    $leaveFlow->submit($staffRecord, $leaveType, $staffDate, $staffDate, 'full', 'HR fixture', $staffKey, $leaveNow, $leaveAdmin);
+    $onBehalf = $leaveRequestModel->byKey($staffRecord, $staffKey);
+    check((int) $onBehalf['staff_submitted_by'] === $leaveAdmin, 'HR submission records the real actor');
+    $calendarModel = new App\Modules\Leave\Models\LeaveRequestDayModel($db);
+    check($calendarModel->teamDays($attendanceScope, $allowed, $staffDate, $leaveEnd->format('Y-m-d')) !== []
+        && $calendarModel->teamDays($attendanceScope, $private, $staffDate, $leaveEnd->format('Y-m-d')) === [],
+        'Calendar respects branch and shows active reservations');
+    try {
+        $leaveFlow->review($attendanceCompany, $attendanceScope, $leaveAdmin, (int) $onBehalf['id'], 'pending', 'approve', 'Self review', $leaveNow);
+        throw new RuntimeException('Submitting HR approved the same request');
+    } catch (DomainException $error) {
+        check(str_contains($error->getMessage(), 'Another reviewer'), 'Submitting HR cannot approve on behalf of another employee');
+    }
+    $leaveFlow->review($attendanceCompany, $attendanceScope, $leaveReviewer, (int) $onBehalf['id'], 'pending', 'approve', 'Independent approval', $leaveNow);
+    check($leaveRequestModel->byKey($staffRecord, $staffKey)['status'] === 'approved', 'One independent decision is sufficient');
+} finally {
+    $db->transRollback();
+}
 try {
     $leaveFlow->submit($staffRecord, $leaveType, $leaveStart->format('Y-m-d'), $leaveStart->modify('+4 days')->format('Y-m-d'),
         'full', 'Synthetic insufficient balance check', bin2hex(random_bytes(16)), $leaveNow);
@@ -2176,6 +2198,9 @@ try {
     // Credits require organization-wide management and a different employee account.
 }
 
+// Create pre-upgrade snapshots under the legacy policy and finish them after the switch.
+check(config('Approvals')->singleLevel, 'New installations use single-level review');
+config('Approvals')->singleLevel = false;
 $rules->save($attendanceCompany, $attendanceScope, $leaveAdmin, $ruleBase + [
     'kind' => 'routing', 'mode' => 'two_stage', 'effective_date' => $workDate, 'reviewer_id' => (string) $leaveAdmin,
 ], $ruleClock);
@@ -2192,6 +2217,10 @@ $leaveFlow->submit($staffRecord, $policyType, $routeDay->format('Y-m-d'), $route
     'Routed leave', bin2hex(random_bytes(16)), $leaveNow);
 $routed = $db->table('hr_leave_requests')->where('type_id', $policyType)->get()->getRowArray();
 $routedId = (int) $routed['id'];
+config('Approvals')->singleLevel = true;
+$singleRoute = (new App\Modules\Leave\Services\LeaveRouting($db))->forSubmission($staffRecord, $policyType, $leaveNow);
+check($singleRoute['route_primary'] === null && $singleRoute['route_secondary'] === null,
+    'A historical two-stage policy now allows one eligible reviewer for new submissions');
 check(count($leaveRequestModel->inbox($attendanceScope, [$allowed], [$allowed], $leaveReviewer, false, 0)) === 1
     && $leaveRequestModel->inbox($attendanceScope, null, null, $leaveAdmin, false, 0) === [],
     'Only the current reviewer sees the routed request in the pending inbox');
@@ -2308,6 +2337,7 @@ $credits->post($attendanceCompany, $attendanceScope, $leaveAdmin, (int) $staffRe
 $rollingCredit = $db->table('hr_leave_ledger')->where(['type_id' => $rollingType, 'kind' => 'comp_off'])->get()->getRowArray();
 check($rollingCredit['expires_on'] === $expiryDay->format('Y-m-d') && $rollingCredit['expiry_timezone'] === 'Asia/Kolkata',
     'Comp-off snapshots the work-date expiry in the original branch time zone');
+config('Approvals')->singleLevel = false;
 $rules->save($attendanceCompany, $attendanceScope, $leaveAdmin, array_replace($ruleBase, [
     'type_id' => (string) $rollingType, 'kind' => 'routing', 'mode' => 'two_stage', 'effective_date' => $workDate,
     'reviewer_id' => (string) $leaveAdmin, 'escalation_user_id' => (string) $alternate, 'escalation_hours' => '2',
@@ -2317,6 +2347,7 @@ $leaveFlow->submit($staffRecord, $rollingType, $routeDay->format('Y-m-d'), $rout
     'Reserve comp-off', bin2hex(random_bytes(16)), $approvalClock);
 $heldRequest = $db->table('hr_leave_requests')->where('type_id', $rollingType)->get()->getRowArray();
 $heldId = (int) $heldRequest['id'];
+config('Approvals')->singleLevel = true;
 check($heldRequest['escalation_due_at'] === App\Modules\Leave\Services\LeaveRouting::utcStamp($approvalClock->modify('+2 hours'))
     && $automation->run($company, $approvalClock->modify('+119 minutes'))['escalations'] === 0,
     'Escalation waits for its snapshotted UTC deadline');
@@ -2944,8 +2975,86 @@ try {
 }
 $bulkController = new App\Modules\Employees\Controllers\EmployeeBulkActionsController();
 $bulkController->initController($request, service('response', null, false), service('logger'));
+$homeList = new App\Modules\Employees\Controllers\EmployeesController();
+$homeList->initController($request, service('response', null, false), service('logger'));
+$db->transBegin();
+try {
+    foreach ($bulkUsers as $position => $sortEmployee) {
+        $db->table('hr_employee_numbers')->insert($attendanceScope + [
+            'employee_id' => $sortEmployee, 'number' => $position ? 'SORT-2' : 'SORT-10',
+        ]);
+        $db->table('hr_admin_audit')->insert($attendanceScope + [
+            'branch_id' => $allowed, 'action' => 'employee.created', 'actor_id' => $bulkActor,
+            'subject_id' => $sortEmployee, 'occurred_at' => $position ? '2026-01-01T00:00:00Z' : '2026-02-01T00:00:00Z',
+            'after_json' => '{}',
+        ]);
+    }
+    foreach (['' => 0, 'created_asc' => 1, 'name_asc' => 0, 'name_desc' => 1,
+        'employee_number_asc' => 1, 'employee_number_desc' => 0, 'invalid' => 0] as $sortKey => $first) {
+        $request->setMethod('GET')->setGlobal('get', ['q' => 'Bulk', 'branch' => (string) $allowed, 'order_by' => $sortKey]);
+        $sortHtml = $homeList->index($company)->getBody();
+        preg_match_all('/data-transfer-employee="(\d+)"/', $sortHtml, $sortMatches);
+        $pair = [$bulkUsers[$first], $bulkUsers[1 - $first]];
+        check(str_contains($sortHtml, '<select name="order_by">')
+            && array_map('intval', $sortMatches[1]) === array_merge($pair, $pair),
+            "Both employee layouts respect filtered directory ordering for [$sortKey]");
+    }
+} finally {
+    $db->transRollback();
+}
+$homeFilters = ['q' => 'Bulk One', 'branch' => (string) $allowed];
+$request->setMethod('GET')->setGlobal('get', $homeFilters + ['transfer' => (string) $bulkUsers[0]]);
+$homeHtml = $homeList->index($company)->getBody();
+check(substr_count($homeHtml, 'data-transfer-employee="' . $bulkUsers[0] . '"') === 2
+    && substr_count($homeHtml, 'id="home-branch" data-record-editor') === 1
+    && str_contains($homeHtml, 'name="source_branch" value="' . $allowed . '"')
+    && str_contains($homeHtml, 'name="return_filters[q]" value="Bulk One"'),
+    'List and Cards share a branch transfer dialog with current branch and directory filters');
+$singleMove = ['employee_ids' => [(string) $bulkUsers[0]], 'directory' => '1', 'source_branch' => (string) $allowed,
+    'return_filters' => $homeFilters] + $transfer;
+try {
+    $bulkService->preview($attendanceScope, $bulkActor, $bulkPermissions, ['source_branch' => (string) $private] + $singleMove);
+    check(false, 'Stale employee branch should be rejected');
+} catch (DomainException $error) {
+    check(str_contains($error->getMessage(), 'home branch changed'), 'Stale list cannot transfer a changed employee');
+}
+$db->transBegin();
+try {
+    $request->setMethod('POST')->setGlobal('post', $singleMove);
+    $bulkController->preview($company);
+    $request->setMethod('GET')->setGlobal('get', ['view' => 'preview']);
+    $homeReview = $bulkController->index($company)->getBody();
+    check(str_contains($homeReview, 'Bulk One') && ! str_contains($homeReview, 'Bulk Two')
+        && preg_match('/name="token" value="([a-f0-9]{32})"/', $homeReview, $homeToken),
+        'Directory transfer previews just the selected employee');
+    $request->setMethod('POST')->setGlobal('post', ['token' => $homeToken[1]]);
+    $homeResult = $bulkController->apply($company);
+    check($homeResult->getHeaderLine('Location') === site_url("organization/$company/employees") . '?' . http_build_query($homeFilters)
+        && (int) $probationEmployeeModel->requireInOrganization($attendanceScope, $bulkUsers[0])['branch_id'] === $private
+        && (int) $probationEmployeeModel->requireInOrganization($attendanceScope, $bulkUsers[1])['branch_id'] === $allowed,
+        'Directory transfer preserves filters and changes only one home branch');
+} finally {
+    $db->transRollback();
+}
+$request->setMethod('GET');
 $request->setGlobal('get', ['q' => 'NR-0018']);
 $bulkNumberPage = $bulkController->index($company)->getBody();
+if (class_exists(ZipArchive::class)) {
+    $selectionFile = tempnam(WRITEPATH, 'selection');
+    try {
+        writeEmployeeDirectory($selectionFile, [['Employee Number'], ['NR-0018']]);
+        check(count($bulkService->spreadsheetSelection($attendanceScope, $selectionFile)) === 1, 'Excel selection resolves an active employee number');
+        writeEmployeeDirectory($selectionFile, [['Employee Number'], ['NR-0018'], ['NR-0018']]);
+        try {
+            $bulkService->spreadsheetSelection($attendanceScope, $selectionFile);
+            throw new RuntimeException('Duplicate employee number accepted');
+        } catch (DomainException $error) {
+            check(str_contains($error->getMessage(), 'Row 3'), 'Spreadsheet selection rejects duplicate employee numbers');
+        }
+    } finally {
+        unlink($selectionFile);
+    }
+}
 check(str_contains($bulkNumberPage, 'NR-0018') && ! str_contains($bulkNumberPage, '>Bulk One<'),
     'Bulk selection searches by employee number');
 $request->setGlobal('get', ['q' => 'Bulk', 'branch' => (string) $allowed]);
@@ -2985,6 +3094,25 @@ foreach ($bulkUsers as $bulkId) {
         'Branch transfer moves the employee and their existing base grant together');
 }
 check($db->table('hr_employee_bulk_actions')->countAllResults() === 1, 'Repeating a bulk confirmation does not execute it twice');
+$jobEdit = ['employee_ids' => [$bulkUsers[0]], 'operation' => 'manager', 'manager_id' => (string) $bulkUsers[1], 'reason' => 'Quick edit fixture'];
+try {
+    (new App\Modules\Employees\Services\EmployeeBulkActions($db, [$allowed]))->preview($attendanceScope, $bulkActor, $bulkPermissions, $jobEdit);
+    throw new RuntimeException('Out-of-scope job change was accepted');
+} catch (DomainException) {
+    check(true, 'Quick edit enforces employee and manager branch access');
+}
+$jobPreview = $bulkService->preview($attendanceScope, $bulkActor, $bulkPermissions, $jobEdit);
+$bulkService->apply($attendanceScope, $bulkActor, $bulkPermissions, $jobPreview);
+$bulkService->apply($attendanceScope, $bulkActor, $bulkPermissions, $jobPreview);
+check((int) $probationEmployeeModel->requireInOrganization($attendanceScope, $bulkUsers[0])['manager_id'] === $bulkUsers[1],
+    'Quick edit changes the selected manager and permits safe replay');
+try {
+    $bulkService->preview($attendanceScope, $bulkActor, $bulkPermissions, array_replace($jobEdit,
+        ['employee_ids' => [$bulkUsers[1]], 'manager_id' => (string) $bulkUsers[0]]));
+    throw new RuntimeException('Cyclic manager assignment accepted');
+} catch (DomainException) {
+    check(true, 'Bulk manager assignments reject cycles');
+}
 $futureShift = (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->modify('+5 days')->format('Y-m-d');
 $shiftBatch = ['employee_ids' => $bulkUsers, 'operation' => 'shift', 'shift_id' => (string) $firstShift, 'effective_date' => $futureShift,
     'reason' => 'Synthetic new shift'];
@@ -3002,6 +3130,38 @@ $bulkService->apply($attendanceScope, $bulkActor, $bulkPermissions, $shiftPrevie
 $savedSchedule = (new App\Modules\Employees\Services\EmployeeSchedule($db))->onDate($attendanceScope + ['id' => $bulkUsers[0]], $futureShift);
 check((int) $savedSchedule['shift']['id'] === $firstShift && (int) $savedSchedule['weekly_off']['id'] === $weeklyOff,
     'Bulk shift changes retain each employee’s other schedule assignments');
+$scheduleDate = (new DateTimeImmutable($futureShift))->modify('+1 day')->format('Y-m-d');
+$weeklyBatch = ['employee_ids' => [$bulkUsers[1]], 'operation' => 'weekly_off', 'weekly_off_id' => (string) $weeklyOff,
+    'effective_date' => $scheduleDate, 'reason' => 'Weekly off fixture'];
+$bulkService->apply($attendanceScope, $bulkActor, $bulkPermissions, $bulkService->preview($attendanceScope, $bulkActor, $bulkPermissions, $weeklyBatch));
+$newSchedule = (new App\Modules\Employees\Services\EmployeeSchedule($db))->onDate($attendanceScope + ['id' => $bulkUsers[1]], $scheduleDate);
+check((int) $newSchedule['weekly_off']['id'] === $weeklyOff && (int) $newSchedule['shift']['id'] === $firstShift,
+    'Dated weekly off change preserves the selected shift');
+foreach (['department', 'designation'] as $jobKind) {
+    $jobTarget = $db->table('hr_org_catalog')->where($attendanceScope + ['kind' => $jobKind])->get(1)->getRowArray();
+    if (! $jobTarget) {
+        $db->table('hr_org_catalog')->insert($attendanceScope + ['kind' => $jobKind, 'name' => 'Quick edit fixture', 'details' => '']);
+        $jobTarget = ['id' => $db->insertID()];
+    }
+    $jobEmployee = $probationEmployeeModel->requireInOrganization($attendanceScope, $bulkUsers[0]);
+    $jobFields = ['employee_ids' => [(string) $bulkUsers[0]], 'operation' => $jobKind, $jobKind . '_id' => (string) $jobTarget['id'],
+        'reason' => 'Direct edit fixture', 'profile' => '1', 'job_version' => $bulkService::jobVersion($jobEmployee)];
+    $request->setGlobal('post', ['job_version' => 'stale'] + $jobFields);
+    $bulkController->preview($company);
+    check($probationEmployeeModel->requireInOrganization($attendanceScope, $bulkUsers[0])[$jobKind . '_id'] === null, 'Stale employee edit rejected');
+    $request->setGlobal('post', $jobFields);
+    $bulkController->preview($company);
+    check((int) $probationEmployeeModel->requireInOrganization($attendanceScope, $bulkUsers[0])[$jobKind . '_id'] === (int) $jobTarget['id'],
+        'Quick edit saves the selected ' . $jobKind);
+}
+$workLocations = new App\Modules\Employees\Services\EmployeeWorkBranches($db);
+try {
+    $workLocations->assignMany($jobEmployee, false, $bulkActor, [$allowed, 99999999], $futureShift, '', 'Rollback test', [$allowed, $private]);
+    throw new RuntimeException('Invalid work branch was accepted');
+} catch (DomainException) {
+    check((new App\Modules\Employees\Models\EmployeeWorkBranchModel($db))->history($jobEmployee, false) === [],
+        'Invalid work branch rolls back every assignment');
+}
 echo "Passed private employee records, contracted hours, document expiry and encrypted transfers, and replay-safe bulk changes.\n";
 
 $legacyPdf = "%PDF-1.4\n% Legacy synthetic fixture\n%%EOF\n";

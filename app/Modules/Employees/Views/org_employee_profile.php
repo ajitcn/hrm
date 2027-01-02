@@ -33,6 +33,9 @@
                                     <?php else: ?>
                                         <dd><?= esc($value) ?></dd>
                                     <?php endif ?>
+                                    <?php if (isset($jobLinks[$label])): ?>
+                                        <dd><a href="#quick-job" data-editor-trigger data-quick-field="<?= esc($jobLinks[$label], 'attr') ?>">Edit</a></dd>
+                                    <?php endif ?>
                                 </div>
                             <?php endforeach ?>
                         </dl>

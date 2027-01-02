@@ -25,6 +25,12 @@
                 <?= view('App\Modules\Employees\Views\org_employee_status', $record, ['saveData' => false]) ?>
             </div>
             <div class="employee-detail-quick-actions">
+                <?php foreach ($neighbors as $neighbor): ?>
+                    <a class="button quiet" href="<?= esc($neighbor['href'], 'attr') ?>" title="<?= esc($neighbor['name'], 'attr') ?>"><?= esc($neighbor['label']) ?></a>
+                <?php endforeach ?>
+                <?php if (! empty($quick['operations'])): ?>
+                    <a class="button" href="#quick-job" data-editor-trigger>Quick edit</a>
+                <?php endif ?>
                 <?php if ($editAction !== null): ?>
                     <?= view('components/record_action', ['recordAction' => $editAction], ['saveData' => false]) ?>
                 <?php endif ?>
@@ -42,7 +48,11 @@
                     <?= view('components/icon', ['icon' => $fact['icon']], ['saveData' => false]) ?>
                     <div>
                         <dt><?= esc($fact['label']) ?></dt>
-                        <dd><?= esc($fact['value']) ?></dd>
+                        <dd><?= esc($fact['value']) ?>
+                            <?php if (isset($record['jobLinks'][$fact['label']])): ?>
+                                <a href="#quick-job" data-editor-trigger data-quick-field="<?= esc($record['jobLinks'][$fact['label']], 'attr') ?>">Edit</a>
+                            <?php endif ?>
+                        </dd>
                     </div>
                 </div>
             <?php endforeach ?>
@@ -154,5 +164,42 @@
     <section class="card org-editor" id="<?= esc($record['recordKey'] . '-schedule', 'attr') ?>" data-record-editor tabindex="-1">
         <h2><?= esc(workspace_text('Work schedule')) ?></h2>
         <?= view('App\Modules\Employees\Views\org_employee_schedule', $record['schedulePanel'], ['saveData' => false]) ?>
+    </section>
+<?php endif ?>
+
+<?php if (! empty($staffLeave['types'])): ?>
+<section class="card org-editor" id="staff-leave" data-record-editor tabindex="-1">
+    <h2>Request leave · <?= esc($record['employee']['name']) ?></h2>
+    <p>Another authorized reviewer must decide this request. Check the employee’s leave balances before submitting.</p>
+    <?= form_open($staffLeave['path'], ['class' => 'stack'], ['request_key' => $staffLeave['key']]) ?>
+        <label>Leave type<select name="type_id" required>
+            <option value="">Choose a type</option>
+            <?php foreach ($staffLeave['types'] as $type): ?><option value="<?= (int) $type['id'] ?>"><?= esc($type['name']) ?></option><?php endforeach ?>
+        </select></label>
+        <div class="field-pair">
+            <label>Start date<input type="text" data-date-picker="date" name="start_date" value="<?= esc($staffLeave['today'], 'attr') ?>" required></label>
+            <label>End date<input type="text" data-date-picker="date" name="end_date" value="<?= esc($staffLeave['today'], 'attr') ?>" required></label>
+        </div>
+        <label>Portion<select name="portion"><?php foreach ($staffLeave['portions'] as $value => $label): ?><option value="<?= esc($value, 'attr') ?>"><?= esc($label) ?></option><?php endforeach ?></select></label>
+        <label>Reason<textarea name="reason" required maxlength="500"></textarea></label>
+        <button type="submit">Send for review</button>
+    <?= form_close() ?>
+</section>
+<?php endif ?>
+<?php if (! empty($quick)): ?>
+    <section class="card org-editor" id="quick-job" data-record-editor data-employee-bulk tabindex="-1">
+        <h2>Quick edit · <?= esc($record['employee']['name']) ?></h2>
+        <p>Home branch · <?= esc($record['branchName']) ?></p>
+        <?php if ($quick['operations']): ?>
+            <?= form_open($quick['path'], ['class' => 'stack', 'data-employee-bulk-form' => ''], $quick['fields']) ?>
+                <?= view('App\Modules\Employees\Views\assignment_fields', $quick, ['saveData' => false]) ?>
+                <div class="workspace-actions">
+                    <button type="button" class="quiet" data-record-editor-close>Cancel</button>
+                    <button type="submit" data-quick-save>Save or preview</button>
+                </div>
+            <?= form_close() ?>
+        <?php else: ?>
+            <p>No other assignments available. Check branch access and organization settings.</p>
+        <?php endif ?>
     </section>
 <?php endif ?>

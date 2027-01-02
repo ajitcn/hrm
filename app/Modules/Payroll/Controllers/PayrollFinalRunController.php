@@ -42,12 +42,31 @@ final class PayrollFinalRunController extends PayrollOrganizationController
             'month' => $month?->format('Y-m') ?? '', 'page' => min(100000, RecordQuery::positiveId($this->request->getGet('page')) ?? 1),
         ];
         $records = $model->register($scope, $filters['state'], $month?->format('Y-m-d'), ($filters['page'] - 1) * 25);
+        // Verify one scoped snapshot at a time and keep just the two history totals.
+        $reader = new PayrollRunSnapshot(db_connect());
+        foreach (array_slice($records, 0, 25) as $index => $record) {
+            $saved = $model->record($scope, (int) $record['id']);
+            if (! $saved || $saved['state'] !== $record['state']) {
+                continue;
+            }
+            try {
+                $snapshot = $reader->read($saved);
+                $records[$index]['people'] = count($snapshot['people']);
+                $records[$index]['net'] = \App\Modules\Payroll\Services\EmployeePayrollProfilePresenter::money(
+                    $snapshot['totals']['net'], $snapshot['currency']);
+            } catch (DomainException | \JsonException) {
+                $records[$index]['net'] = 'Verification required';
+            }
+        }
         $register = (new PayrollFinalPresenter($companyId))->register(
             $records, $filters, $model->registerCounts($scope, $month?->format('Y-m-d')),
         );
         $register['draftRunsUrl'] = site_url("organization/$companyId/payroll/drafts")
             . ($month === null ? '' : '?' . http_build_query(['month' => $filters['month']]));
         $delivery = [['label' => 'Open draft runs', 'href' => $register['draftRunsUrl'], 'icon' => 'file']];
+        if ($month) {
+            $delivery[] = ['label' => 'All payroll months', 'href' => site_url("organization/$companyId/payroll/final"), 'icon' => 'calendar'];
+        }
         if ((new PayrollBankLayoutModel())->ready() && array_intersect(
             [PayrollFinalRuns::PREPARE, PayrollFinalRuns::APPROVE, PayrollBankFiles::EXPORT], $permissions,
         ) !== []) {
@@ -161,6 +180,26 @@ final class PayrollFinalRunController extends PayrollOrganizationController
         $entry = (new PayrollFinalPresenter($companyId))->detail(
             $run, $snapshot, $actions, $this->request->getGet(), in_array(PayrollFinalRuns::SETTLE, $permissions, true), $employee,
         );
+        if ($run['state'] === 'locked' && in_array(PayrollFinalRuns::SETTLE, $permissions, true)
+            && class_exists(\ZipArchive::class) && class_exists(\XMLWriter::class)) {
+            $entry['secondaryActions'][] = ['label' => 'Payroll register (Excel)', 'icon' => 'file',
+                'href' => site_url("organization/$companyId/payroll/final/$id/register") . '?format=xlsx'];
+            foreach (\App\Modules\Payroll\Services\PayrollReviewExports::TYPES as $report => $label) {
+                if ($report === 'variation') {
+                    $prior = (new DateTimeImmutable($run['month_start']))->modify('-1 month')->format('Y-m-d');
+                    if (! $model->lockedForMonth($scope, $prior)) {
+                        continue;
+                    }
+                }
+                $entry['secondaryActions'][] = ['label' => "$label (Excel)", 'icon' => 'file',
+                    'href' => site_url("organization/$companyId/payroll/final/$id/register") . "?report=$report"];
+            }
+        }
+        if ($run['state'] === 'locked' && $run['published_at'] !== null && class_exists(\ZipArchive::class)
+            && in_array(PayrollFinalRuns::SETTLE, $permissions, true)) {
+            $entry['secondaryActions'][] = ['label' => 'Published payslips (ZIP)', 'icon' => 'file',
+                'href' => site_url("organization/$companyId/payroll/final/$id/payslips")];
+        }
         if ($run['state'] === 'locked' && array_intersect([PayrollBankFiles::EXPORT, PayrollFinalRuns::APPROVE], $permissions) !== []
             && (new PayrollBankLayoutModel())->ready()) {
             $entry['secondaryActions'][] = [

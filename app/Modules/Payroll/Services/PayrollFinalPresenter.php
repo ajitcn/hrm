@@ -45,6 +45,8 @@ final class PayrollFinalPresenter
                     $this->runStatus($record['state']),
                     $this->deliveryStatus($record, 'settle'),
                     $this->deliveryStatus($record, 'publish'),
+                    $record['people'] ?? '—',
+                    $record['net'] ?? '—',
                 ],
                 'actions' => $actions,
             ];
@@ -75,7 +77,7 @@ final class PayrollFinalPresenter
             'pager' => ['page' => $filters['page'], 'more' => count($records) > 25, 'filters' => array_diff_key($filters, ['page' => true])],
             'collection' => [
                 'key' => 'final-payroll-runs', 'heading' => $period ? 'Payroll runs · ' . display_month($filters['month']) : 'Payroll runs',
-                'nameColumn' => 'Payroll month', 'columns' => ['Run status', 'Payment', 'Payslips'],
+                'nameColumn' => 'Payroll month', 'columns' => ['Run status', 'Payment', 'Payslips', 'Employees', 'Run net pay'],
                 'cellViews' => [
                     1 => 'App\Modules\Payroll\Views\final_delivery_status',
                     2 => 'App\Modules\Payroll\Views\final_delivery_status',

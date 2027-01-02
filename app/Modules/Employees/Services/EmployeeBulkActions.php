@@ -9,6 +9,7 @@ use App\Modules\Attendance\Services\AttendanceDates;
 use App\Modules\Employees\Models\EmployeeBulkActionModel;
 use App\Modules\Employees\Models\EmployeeHistoryModel;
 use App\Modules\Employees\Models\EmployeeModel;
+use App\Modules\Employees\Models\EmployeeOnboardingModel;
 use App\Modules\Employees\Models\EmployeeScheduleModel;
 use App\Modules\Leave\Models\LeaveRequestModel;
 use App\Modules\Organizations\Models\OrganizationReadModel;
@@ -20,11 +21,40 @@ use DomainException;
 
 final class EmployeeBulkActions
 {
+    public const JOB = ['department' => 'Department', 'designation' => 'Designation', 'manager' => 'Reporting manager'];
+    public const DATED = ['shift', 'weekly_off'];
     public const PAGE_SIZE = 50;
     public const MAX_BATCH = 50;
 
     public function __construct(private BaseConnection $db, private ?array $allowedBranches = null)
     {
+    }
+
+    public static function jobVersion(array $employee): string
+    {
+        $values = [];
+        foreach (['id', 'branch_id', 'department_id', 'designation_id', 'manager_id'] as $field) {
+            $values[] = (int) ($employee[$field] ?? 0);
+        }
+        return hash('sha256', implode(':', $values));
+    }
+
+    public function spreadsheetSelection(array $scope, string $file): array
+    {
+        $rows = (new EmployeeWorkbook())->rows($file, selection: true);
+        $roster = (new \App\Modules\Employees\Models\EmployeeNumberModel($this->db))->reportingRoster($scope, $this->allowedBranches, false);
+        $lookup = $ids = [];
+        foreach ($roster as $employee) {
+            $lookup[mb_strtoupper($employee['number'])][] = (int) $employee['id'];
+        }
+        foreach ($rows as $line => $row) {
+            $matches = $lookup[mb_strtoupper($row['Employee Number'])] ?? [];
+            if (count($matches) !== 1 || isset($ids[$matches[0]])) {
+                throw new DomainException("Row $line must identify one available active employee exactly once.");
+            }
+            $ids[$matches[0]] = $matches[0];
+        }
+        return array_values($ids);
     }
 
     public function preview(array $scope, int $actor, array $permissions, array $input): array
@@ -40,17 +70,26 @@ final class EmployeeBulkActions
         $ids = array_values(array_unique($ids));
         sort($ids, SORT_NUMERIC);
         $operation = $input['operation'] ?? '';
-        if (! in_array($operation, ['branch', 'shift'], true)) {
+        if (! in_array($operation, ['branch', ...self::DATED, ...array_keys(self::JOB)], true)) {
             throw new DomainException('Select a bulk operation.');
         }
         $reason = is_string($input['reason'] ?? null) ? trim($input['reason']) : '';
-        $date = $operation === 'shift' && is_string($input['effective_date'] ?? null) ? $input['effective_date'] : '';
-        if ($reason === '' || mb_strlen($reason) > 200 || ($operation === 'shift' && ! AttendanceDates::validDate($date))) {
-            throw new DomainException('Enter a reason and, for shift changes, a valid effective date.');
+        $dated = in_array($operation, self::DATED, true);
+        $date = $dated && is_string($input['effective_date'] ?? null) ? $input['effective_date'] : '';
+        if ($reason === '' || mb_strlen($reason) > 200 || ($dated && ! AttendanceDates::validDate($date))) {
+            throw new DomainException('Enter a reason and, for schedule changes, a valid effective date.');
         }
         $target = $this->id($input[$operation . '_id'] ?? null);
         $request = compact('ids', 'operation', 'reason', 'date', 'target');
         $rows = $this->plan($scope, $actor, $permissions, $request);
+        if ($operation === 'branch' && ($input['directory'] ?? '') === '1'
+            && (count($rows) !== 1 || ($input['source_branch'] ?? '') !== (string) $rows[0]['employee']['branch_id'])) {
+            throw new DomainException('The home branch changed. Refresh the employee list before transferring.');
+        }
+        if (isset(self::JOB[$operation]) && ($input['profile'] ?? '') === '1'
+            && (count($rows) !== 1 || ($input['job_version'] ?? '') !== $rows[0]['jobVersion'])) {
+            throw new DomainException('The employee assignment changed. Reopen Quick edit to check the current record.');
+        }
         $display = array_map(static fn (array $row): array => array_intersect_key($row, array_flip(['name', 'from', 'to', 'date'])), $rows);
 
         return $request + ['display' => $display, 'fingerprint' => $this->fingerprint($rows), 'token' => bin2hex(random_bytes(16)),
@@ -81,7 +120,18 @@ final class EmployeeBulkActions
             }
             foreach ($rows as $row) {
                 $employee = $row['employee'];
-                if ($preview['operation'] === 'shift') {
+                $operation = $preview['operation'];
+                if (isset(self::JOB[$operation])) {
+                    $field = $operation . '_id';
+                    $change = [$field => $preview['target']];
+                    $id = (int) $employee['id'];
+                    $employees->updateInOrganization($scope, $id, $change);
+                    (new EmployeeHistoryModel($this->db))->assignmentChanges($change + $employee, $employee, $actor, $row['date']);
+                    $admin->record($actor, 'employee.bulk_' . $operation . '_changed', $id, $employee,
+                        [$field => $employee[$field]], $change + ['effective_date' => $row['date'], 'reason' => $preview['reason']]);
+                    continue;
+                }
+                if (in_array($operation, self::DATED, true)) {
                     (new EmployeeSchedule($this->db))->add($admin, $actor, $employee, $row['zone'], $row['date'], $row['assignments'], $preview['reason']);
                     continue;
                 }
@@ -92,6 +142,12 @@ final class EmployeeBulkActions
                     }
                     $admin->record($actor, 'grant.employee_branch_moved', $row['grant'], array_replace($employee, ['branch_id' => $branch]),
                         ['branch_id' => $employee['branch_id']], ['branch_id' => $branch]);
+                }
+                if ($employee['user_id'] === null) {
+                    // Keep the future invitation in the same branch as the active HR record.
+                    $drafts = new EmployeeOnboardingModel($this->db);
+                    $draft = $drafts->unlinked($scope, (int) $employee['id']);
+                    $drafts->changeUnlinkedContact($scope, $draft, $draft['email'], $branch);
                 }
                 $employees->updateInOrganization($scope, (int) $employee['id'], ['branch_id' => $branch]);
                 $moved = array_replace($employee, ['branch_id' => $branch]);
@@ -123,6 +179,16 @@ final class EmployeeBulkActions
             AttendanceDates::requireSameDayShift($catalog[$target]['details'] ?? '');
         }
         $employees = new EmployeeModel($this->db);
+        if ($operation === 'manager') {
+            $roster = array_column($employees->activeReportingRoster($scope, $this->allowedBranches), null, 'id');
+            $destination = $roster[$target] ?? throw new DomainException('Choose an active manager in your scope.');
+            $lines = new ReportingLine($employees->reportingAssignments($scope));
+        } elseif (isset(self::JOB[$operation]) || $operation === 'weekly_off') {
+            if (($catalog[$target]['kind'] ?? null) !== $operation) {
+                throw new DomainException('Choose a valid assignment in this organization.');
+            }
+            $destination = $catalog[$target];
+        }
         $schedules = new EmployeeScheduleModel($this->db);
         $rows = [];
         foreach ($ids as $id) {
@@ -134,7 +200,23 @@ final class EmployeeBulkActions
             $latest = $schedules->latestForEmployee($scope + ['employee_id' => $id]);
             $today = new DateTimeImmutable('today', new DateTimeZone($home['timezone']));
             $row = ['employee' => array_intersect_key($employee, array_flip(['id', 'user_id', 'tenant_id', 'company_id', 'branch_id'])), 'name' => $employee['name']];
-            if ($operation === 'shift') {
+            if (isset(self::JOB[$operation])) {
+                $field = $operation . '_id';
+                $current = (int) $employee[$field];
+                if ($home['archived_at'] !== null || $current === $target) {
+                    throw new DomainException('Select employees in active branches who need this change.');
+                }
+                if ($operation === 'manager') {
+                    $lines->validateManager($id, $target);
+                }
+                $row['jobVersion'] = self::jobVersion($employee);
+                $row['employee'][$field] = $employee[$field];
+                $options = $operation === 'manager' ? $roster : $catalog;
+                $rows[] = $row + ['from' => $options[$current]['name'] ?? ($current ? 'Assigned' : 'Unassigned'),
+                    'to' => $destination['name'], 'date' => $today->format('Y-m-d')];
+                continue;
+            }
+            if (in_array($operation, self::DATED, true)) {
                 if ($home['archived_at'] !== null || $date <= $today->format('Y-m-d') || ($latest !== null && $latest['effective_date'] >= $date)) {
                     throw new DomainException('Choose a future branch date later than every selected employee’s latest schedule.');
                 }
@@ -145,9 +227,9 @@ final class EmployeeBulkActions
                         $assignments[$kind] = $master === null ? null : $this->snapshot($master);
                     }
                 }
-                $currentShift = $assignments['shift']['name'] ?? 'Unassigned';
-                $assignments['shift'] = $this->snapshot($catalog[$target]);
-                $rows[] = $row + ['from' => $currentShift, 'to' => $catalog[$target]['name'], 'date' => $date,
+                $previous = $assignments[$operation]['name'] ?? 'Unassigned';
+                $assignments[$operation] = $this->snapshot($catalog[$target]);
+                $rows[] = $row + ['from' => $previous, 'to' => $catalog[$target]['name'], 'date' => $date,
                     'assignments' => $assignments, 'zone' => $home['timezone'], 'version' => $latest['effective_date'] ?? null];
                 continue;
             }

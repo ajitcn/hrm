@@ -26,6 +26,11 @@ final class LeaveRules
     {
     }
 
+    public static function submissionMode(string $mode): string
+    {
+        return $mode === 'two_stage' && config('Approvals')->singleLevel ? 'standard' : $mode;
+    }
+
     public function effective(array $scope, int $branch, int $type, string $kind, string $date): ?array
     {
         $model = new LeaveRuleModel($this->db);
@@ -43,6 +48,9 @@ final class LeaveRules
             || (! isset(self::MODES[$kind][$mode]) && $mode !== 'inherit')
             || ! is_string($date) || ! AttendanceDates::validDate($date) || ! is_string($reason)) {
             throw new DomainException('Choose a valid rule, mode and effective date.');
+        }
+        if ($kind === 'routing' && self::submissionMode($mode) !== $mode) {
+            throw new DomainException('Choose a single-level approval rule.');
         }
         self::requireReason($reason);
         $typeId = self::integer($input['type_id'] ?? null, 1, PHP_INT_MAX);

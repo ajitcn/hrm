@@ -6,7 +6,7 @@
 <?php endif ?>
 <section class="card pay-guide" aria-label="Process Payroll">
     <header>
-        <strong><?= esc($workflow['stageData']['preparation']['label'] ?? $workflow['month']) ?> · All branches</strong>
+        <strong><?= esc($workflow['stageData']['preparation']['label'] ?? $workflow['month']) ?> · <?= esc($workflow['stageData']['preparation']['branchLabel'] ?? 'All branches') ?></strong>
         <span class="badge employee-status-badge" data-status-tone="<?= $workflow['locked'] ? 'success' : 'info' ?>"><?= esc($workflow['status']) ?></span>
         <?php if ($workflow['summary']): ?>
             <a class="pay-summary-link" href="<?= esc($workflow['summary']['href'], 'attr') ?>">Employee pay summary</a>
@@ -48,6 +48,9 @@
         <?php endif ?>
     </nav>
     <footer>
+        <?php if (! empty($workflow['stageData']['preparation']['period']['branch'])): ?>
+            <small class="pay-scope-note">Branch filters change the list only. Payroll runs cover all branches.</small>
+        <?php endif ?>
         <?php if (! empty($workflow['stageData']['preparation']['quickStart'])): ?>
             <?php if ($workflow['stageData']['preparation']['quickStart']['ended']): ?>
                 <p>Check salaries and any adjustments below. Prepare all branches together, then review payable days.</p>

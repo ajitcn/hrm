@@ -4,6 +4,14 @@
         <?= view('components/icon', ['icon' => 'more'], ['saveData' => false]) ?>
     </summary>
     <ul id="<?= esc($recordKey . '-actions-' . $layout, 'attr') ?>" class="employee-action-menu">
+        <?php if (isset($transferLink)): ?>
+            <li><a href="<?= esc($transferLink['href'], 'attr') ?>" data-editor-trigger
+                data-transfer-employee="<?= (int) $transferLink['id'] ?>" data-source-branch="<?= (int) $transferLink['source'] ?>"
+                data-employee-name="<?= esc($transferLink['name'], 'attr') ?>" data-branch-name="<?= esc($transferLink['branch'], 'attr') ?>">
+                <?= view('components/icon', ['icon' => 'building'], ['saveData' => false]) ?>
+                Change home branch
+            </a></li>
+        <?php endif ?>
         <?php foreach ($shortcuts as $link): ?>
             <li>
                 <a href="<?= esc($link['href'], 'attr') ?>">

@@ -27,7 +27,7 @@ abstract class OrganizationController extends BaseController
         'reporting-lines' => 'See the current employee reporting hierarchy.',
         'access-holders' => 'Review the current organization and branch access grants of linked employees.',
         'expiring-documents' => 'Review expired documents and documents due within 30 days.',
-        'employee-bulk' => 'Preview shift changes and home branch transfers before applying them.',
+        'employee-bulk' => 'Preview changes to home branch, department, designation, manager, shift or weekly off.',
         'attendance' => 'Review clock-ins, clock-outs, and submitted work summaries.',
         'leave' => 'Review leave requests, balances, and the holiday calendar.',
         'users' => 'Invite users and manage access to this organization.',

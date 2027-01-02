@@ -45,6 +45,11 @@ $currencyComparison = $comparisonRun('2004-06-01', 'pending', $currentPeople);
 
 $monthlyComparison = new App\Modules\Payroll\Services\PayrollMonthlyComparison($db);
 $monthlyData = $monthlyComparison->forRun($attendanceScope, $currentRunForComparison);
+foreach ([10 => 1, 20 => 0] as $variance => $expected) {
+    $varianceView = (new App\Modules\Payroll\Services\PayrollMonthlyComparisonPresenter())->page(
+        $monthlyData, $finalPath, ['variance' => (string) $variance, 'status' => 'increase']);
+    check(count($varianceView['collection']['rows']) === $expected, 'Net change filters exclude joiners and apply the reviewer threshold');
+}
 check($monthlyData['previous']['id'] === $priorRunForComparison && $monthlyData['previousMonth'] === '2003-12-01'
     && $monthlyData['current']['state'] === 'pending', 'January compares against the immediately preceding December lock');
 check($monthlyData['people'][910001]['status'] === 'changed'

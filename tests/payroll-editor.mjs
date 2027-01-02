@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { initializePayRules } from '../public/hrm.js';
+import { initializePayRules, salaryBreakdown } from '../public/hrm.js';
+
+assert.deepEqual(salaryBreakdown(['0.30','0.1','0.20','0'], 'INR'),
+    ['success', 'Components · INR 0.30', 'Matches monthly fixed pay']);
+assert.equal(salaryBreakdown(['100','99.99','0','0'], 'INR')[2], 'INR 0.01 still to allocate');
+assert.equal(salaryBreakdown(['100','80','20','0.01'], 'BDT')[2], 'BDT 0.01 over fixed pay');
+for (const invalid of ['', '-20', '1.234', '1e4']) {
+    assert.equal(salaryBreakdown(['100', invalid, '0', '0'], 'INR')[0], 'neutral');
+}
 
 const control = value => Object.assign(new EventTarget(), { value });
 const coverage = control('');
@@ -21,7 +29,7 @@ const reason = control('');
 const label = {};
 reason.closest = () => label;
 const panel = { querySelector: key => key.includes('submission_state') ? choice : reason };
-const root = { querySelectorAll: key => key === '.payroll-submission' ? [panel] : [row] };
+const root = { querySelectorAll: key => key === '.payroll-submission' ? [panel] : key === '[data-rule-coverage]' ? [row] : [] };
 const controller = new AbortController();
 initializePayRules(root, controller.signal);
 assert.equal(row.hidden, false);

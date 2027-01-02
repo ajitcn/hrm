@@ -6,9 +6,9 @@
         <input type="search" name="employee_number" value="<?= esc($filters['employee_number'], 'attr') ?>" maxlength="40">
     </label>
     <?php foreach ($filterOptions as $key => $options): ?>
-        <label><?= esc(ucfirst($key)) ?>
+        <label><?= esc($key === 'order_by' ? 'Order by' : ucfirst($key)) ?>
             <select name="<?= esc($key, 'attr') ?>">
-                <option value="">Any</option>
+                <option value=""><?= $key === 'order_by' ? 'Created at · Newest first' : 'Any' ?></option>
                 <?php foreach ($options as $value => $label): ?>
                     <option value="<?= esc((string) $value, 'attr') ?>"<?= $filters[$key] === (string) $value ? ' selected' : '' ?>><?= esc($label) ?></option>
                 <?php endforeach ?>
